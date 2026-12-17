@@ -32,6 +32,7 @@ OFFLINE_SUITES=(
     "gapps-image:tests.test_gapps_image"
     "app-install:tests.test_app_install"
     "scripts-contract:tests.test_scripts_contract"
+    "rtmp-bridge:tests.test_rtmp_bridge_contract"
     "ui-control:tests.test_ui_control"
     "runtime-pool:tests.test_runtime_pool"
     "mobile-e2e:tests.test_mobile_e2e_scenario"
