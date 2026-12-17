@@ -6,7 +6,7 @@ filtered by origin instead of guessed at from message wording.
 ```text
 2026-09-06 13:40:12.430 [CMD] [INFO ] commandlet tap backend=adb cmds=['input tap 640 360']
 2026-09-06 13:40:12.431 [APM] [INFO ] w3c action=tap size=1280x720 payload={'actions': [...]}
-2026-09-06 13:40:12.432 [VNC] [INFO ] viewport 1280x720 :5900 clients=0 frames=3 runtime=redroid
+2026-09-06 13:40:12.432 [VNC] [INFO ] viewport 1280x720 :5900 clients=0 frames=3 runtime=cuttlefish
 2026-09-06 13:40:12.433 [ADB] [DEBUG] ok ms=12 cmd=adb -s 127.0.0.1:5555 shell input tap 640 360
 ```
 
@@ -20,21 +20,25 @@ Not every log call uses it; see [SECURITY.md](../SECURITY.md).
 
 ## Labels
 
+The label set is shared with redroid-cloud-phone and oslo-orchestrator, so a
+merged log reads the same everywhere. Labels marked (sibling) are written only
+by those repositories.
+
 | Label | Origin |
 |---|---|
 | `SYS` | System / CLI |
 | `API` | Control API |
-| `ORC` | Orchestrator |
+| `ORC` | Orchestrator (sibling) |
 | `ADB` | adb commanders (`adb -s … shell …`) |
 | `CMD` | UI commandlets (`/ui/command`, tap/swipe/text/key) |
 | `APM` | Appium / W3C actions (`/appium/status`, `backend=appium`) |
 | `VNC` | VNC / RFB viewports (`/vnc/status`, attach, frames) |
-| `RDR` | Redroid container |
+| `RDR` | Redroid container (sibling) |
 | `CVD` | Cuttlefish launch |
-| `GAP` | GApps install |
+| `GAP` | GApps install (sibling) |
 | `NGX` | nginx-rtmp |
 | `FFM` | FFmpeg bridge |
-| `DKR` | Docker |
+| `DKR` | Docker (sibling) |
 | `LCT` | Android logcat |
 | `TST` | Test harness |
 

@@ -36,6 +36,7 @@ SCRIPT_SUITES=(
 COVERAGE="false"
 FAIL_UNDER="${COVERAGE_FAIL_UNDER:-80}"
 SUITE=""
+PLAN="false"
 LIVE="false"
 API_URL="${CLOUD_PHONE_API_URL:-http://127.0.0.1:8080}"
 VERBOSE=""
@@ -47,13 +48,16 @@ Usage: ./scripts/run-tests.sh [OPTIONS]
 
   --coverage           Measure line coverage (needs `coverage`)
   --fail-under N       Coverage floor, default 80 (COVERAGE_FAIL_UNDER)
-  --suite NAME         Run one suite (see --list)
+  --suite NAME[,NAME]  Run these suites (see --list)
   --list               List suites
   --live               Also run suites needing a real Control API
   --api-url URL        Control API for --live
   --verbose            Per-test output
   --report-dir DIR     Where to write logs (default .test-reports)
-  --rung N             Alias for a ladder slice (0=unit … 3=dual-pool e2e, 4=live)
+  --rung N             One rung of the test ladder: 0=unit, 1=component
+                       (Control API with ADB faked), 2=script contracts
+                       (bridge and installers against fakes), 4=live
+  --plan               Print the suites that would run, then exit
   --help
 EOF
 }
@@ -69,22 +73,21 @@ while [[ $# -gt 0 ]]; do
         --report-dir) REPORT_DIR="${2:-}"; shift 2 ;;
         --rung)
             case "${2:-}" in
-                0) SUITE="logging" ;;
-                1) SUITE="runtime-pool" ;;
-                2) SUITE="orchestrator-integration" ;;
-                3) SUITE="ladder-e2e" ;;
+                0) SUITE="logging,scripts-contract,ui-control" ;;
+                1) SUITE="control-api,device-input,app-install,mobile-ready" ;;
+                2) SUITE="rtmp-bridge" ;;
                 4) LIVE="true"; SUITE="agent-api" ;;
                 *) log_error "unknown rung $2"; exit 1 ;;
             esac
             shift 2
             ;;
+        --plan) PLAN="true"; shift ;;
         --list)
             for entry in "${OFFLINE_SUITES[@]}"; do echo "  ${entry%%:*} (offline)"; done
             for entry in "${SCRIPT_SUITES[@]}"; do echo "  ${entry%%:*} (offline, script)"; done
             echo "  agent-api (live)"
             echo "  connectivity (live)"
             echo "  live (CLOUD_PHONE_LIVE=1, tests.test_live)"
-            echo "  real-apps (live, scripts/real-app-smoke.py; token from CLOUD_PHONE_API_TOKEN)"
             exit 0
             ;;
         --help|-h) usage; exit 0 ;;
@@ -160,8 +163,15 @@ run_script_suite() {
 }
 
 matches() {
-    [[ -z "$SUITE" || "$SUITE" == "$1" ]]
+    [[ -z "$SUITE" || ",$SUITE," == *",$1,"* ]]
 }
+
+if [[ "$PLAN" == "true" ]]; then
+    for entry in "${OFFLINE_SUITES[@]}"; do
+        matches "${entry%%:*}" && echo "${entry%%:*}"
+    done
+    exit 0
+fi
 
 for entry in "${OFFLINE_SUITES[@]}"; do
     name="${entry%%:*}"

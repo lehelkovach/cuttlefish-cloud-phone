@@ -9,8 +9,7 @@ and, in some cases, into the host.
 | Port | Service | Default exposure | Authentication |
 |---|---|---|---|
 | 8080 | Control API | `127.0.0.1` when run with `api-run`; **`0.0.0.0` under the systemd units** | None unless `API_TOKEN` is set. The installers do not set it. |
-| 8090 | Orchestrator | `0.0.0.0` | None unless `ORCH_API_TOKEN` is set |
-| 5555 | Redroid ADB | **All interfaces** (Docker port mapping) | None. ADB has no authentication here. |
+| 5555 | Cuttlefish ADB (`adb connect` target of the Control API) | Host only unless you forward it | None. ADB has no authentication. |
 | 1935 | RTMP ingest (Cuttlefish) | All interfaces | None. `allow publish all` in `config/nginx-rtmp.conf`. |
 | 8443, 15550-15599 | Cuttlefish WebRTC and control | As configured by `launch_cvd` | See Cuttlefish documentation |
 | 127.0.0.1:8081 | nginx status and health | Loopback only | None |
@@ -36,37 +35,29 @@ request paths and ADB commands.
 
 ### Orchestrator
 
-- With `ORCH_ENABLE_CONSOLE=1`, the `console` procedure surface runs shell
-  commands **on the orchestrator host** for any authenticated caller.
-- Login operations and procedures keep the request body, including passwords,
-  in memory, and return it from `GET /operations/<id>` and
-  `GET /procedures/<id>`. Some log lines include the unredacted operation
-  payload and login steps.
-- Any authenticated caller can use the `/phones/<id>/...` relays for any
-  instance; leases are not checked there.
+The orchestrator and its relay are in [oslo-orchestrator](https://github.com/lehelkovach/oslo-orchestrator); its own
+security notes are there.
 
 ### Golden images
 
 `prepare-golden-image.sh` stops services and clears logs, caches, cloud-init
-state and shell history. It does **not** wipe the Redroid `/data` volume. A
+state and shell history. It does **not** wipe the guest's `/data`. A
 Google account signed in on the source phone, app data and cookies are copied
 into every instance launched from the image. So is
-`/etc/default/redroid-cloud-phone`, including `API_TOKEN` if you set it.
+`/etc/cloud-phone/control-api.env`, including `API_TOKEN`.
 
 ## Recommended setup
 
-1. Set `API_TOKEN` on every phone host and `ORCH_API_TOKEN` on the
-   orchestrator. Use long random values, e.g.
+1. Set `API_TOKEN` on every phone host. Use long random values, e.g.
    `python3 -c 'import secrets; print(secrets.token_hex(32))'`.
-2. Set `ORCH_CONTROL_API_TOKEN` to the phones' `API_TOKEN`, and keep
-   `ORCH_API_TOKEN` different from it.
+2. If an orchestrator drives the phone, give it the phone's `API_TOKEN`
+   (oslo-orchestrator calls it `ORCH_CONTROL_API_TOKEN`).
 3. In the OCI security list (or NSG) and any host firewall, allow 22, 8080,
-   8090, 5555, 1935 and 8443 only from addresses you trust. Prefer closing
-   5555 entirely and using `adb` over an SSH tunnel.
-4. Do not enable `ORCH_ENABLE_CONSOLE` on a shared orchestrator.
+   8080, 1935 and 8443 only from addresses you trust. Keep ADB off the
+   public interface and use `adb` over an SSH tunnel.
 5. Sign out of accounts and clear app data on a source phone before capturing
    a golden image, unless every instance is meant to share that account.
-6. Never commit tokens, `.env`, SSH keys, OCI credentials or GApps zips.
+6. Never commit tokens, `.env`, SSH keys, OCI credentials or OBS stream keys.
    `.gitignore` covers the common file names.
 
 ## Reporting a vulnerability

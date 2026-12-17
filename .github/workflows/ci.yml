@@ -29,7 +29,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r api/requirements.txt -r orchestrator/requirements.txt coverage
+          pip install -r requirements-dev.txt
 
       - name: Shell syntax
         run: |
@@ -38,7 +38,7 @@ jobs:
           done
 
       - name: Tests + coverage
-        run: ./scripts/run-tests.sh --coverage --fail-under 60 --verbose
+        run: ./scripts/run-tests.sh --coverage --fail-under 70 --verbose
 
       - name: Upload reports
         if: always()

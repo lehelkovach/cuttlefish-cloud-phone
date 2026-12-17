@@ -1,7 +1,7 @@
 # OBS → cloud phone camera: end-to-end
 
 The camera/mic stream lands on the **Cuttlefish** ingest host, not on Redroid
-(camera HAL on Redroid/Waydroid failed; see [`RUNTIME-SPLIT.md`](./RUNTIME-SPLIT.md)).
+(a camera HAL on Redroid/Waydroid failed; see the README, "Why two repos").
 Everything below runs on, or against, a Cuttlefish host deployed with
 `./cloud-phone deploy` (or from the Cuttlefish golden image).
 

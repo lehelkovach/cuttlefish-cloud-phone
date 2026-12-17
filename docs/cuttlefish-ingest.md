@@ -3,8 +3,8 @@
 A Cuttlefish host is a phone that can receive a live stream. You publish video
 and audio from OBS over RTMP, nginx-rtmp receives it, and an FFmpeg bridge
 normalises it and splits it into front camera, back camera and microphone
-feeds. This runtime does not carry Google Play; use Redroid for that (see
-[architecture.md](architecture.md)).
+feeds. This runtime does not carry Google Play; use
+[redroid-cloud-phone](https://github.com/lehelkovach/redroid-cloud-phone) for that (see the README).
 
 ```text
 OBS --RTMP--> nginx-rtmp :1935 (app "live", key "cam")
@@ -21,7 +21,7 @@ OBS --RTMP--> nginx-rtmp :1935 (app "live", key "cam")
 **Current state:** the bridge produces the three feeds and the verify script
 checks that they decode. Wiring those feeds into the Cuttlefish guest's camera
 and microphone is not done in this repo; the bridge accepts your own
-"injector" commands for that step. See [ROADMAP.md](../ROADMAP.md).
+"injector" commands for that step. See [OBS-E2E.md](OBS-E2E.md) for the live check.
 
 ## What you must supply
 
@@ -54,7 +54,8 @@ Reuse an existing instance with `--to-instance <IP>`. Other flags (see
 `--help`): `--image-id`, `--instance-name` (default `cvd-arm64-1`),
 `--webrtc-port` (default 8443), `--rtmp-url`, `--front-sink`, `--back-sink`,
 `--mic-sink`, `--skip-tools-check`, `--dry-run`. OCI prerequisites and
-security list rules are in [deploy-oci.md](deploy-oci.md).
+security list rules are in redroid-cloud-phone's
+[deploy-oci.md](https://github.com/lehelkovach/redroid-cloud-phone/blob/master/docs/deploy-oci.md#before-you-start) (same OCI setup).
 
 `scripts/install-cuttlefish-cloud-phone.sh` (run as root on the host):
 

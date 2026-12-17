@@ -69,6 +69,27 @@ class CloudPhoneCliTests(unittest.TestCase):
         for suite in ("logging", "control-api", "rtmp-bridge", "ui-control"):
             self.assertIn(suite, r.stdout)
 
+    def _plan(self, *args):
+        r = run(["bash", str(ROOT / "scripts" / "run-tests.sh"), "--plan", *args])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [line.strip() for line in r.stdout.splitlines() if line.strip()]
+
+    def test_every_rung_names_existing_suites_and_together_cover_all(self):
+        listed = {line.split()[0] for line in run(
+            ["bash", str(ROOT / "scripts" / "run-tests.sh"), "--list"]).stdout.splitlines()
+            if line.strip().endswith("(offline)")}
+        covered = set()
+        for rung in ("0", "1", "2"):
+            plan = self._plan("--rung", rung)
+            self.assertTrue(plan, f"rung {rung} selects nothing")
+            self.assertTrue(set(plan) <= listed, f"rung {rung}: {set(plan) - listed} do not exist")
+            covered |= set(plan)
+        self.assertEqual(covered, listed, "a suite is on no rung")
+
+    def test_plan_without_filter_is_every_suite(self):
+        self.assertIn("rtmp-bridge", self._plan())
+        self.assertEqual(self._plan("--suite", "logging"), ["logging"])
+
 
 if __name__ == "__main__":
     unittest.main()

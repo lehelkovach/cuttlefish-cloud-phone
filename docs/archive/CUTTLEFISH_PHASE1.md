@@ -2,7 +2,7 @@
 
 # Cuttlefish Phase 1 (OCI ARM64 PoC)
 
-Cuttlefish is the **ingest** runtime (virtual camera/mic). GApps/Play phones are **Redroid** — see [`RUNTIME-SPLIT.md`](./RUNTIME-SPLIT.md). Do not bake Play into this image.
+Cuttlefish is the **ingest** runtime (virtual camera/mic). GApps/Play phones are **Redroid** — see [`RUNTIME-SPLIT.md`](../../README.md#why-there-are-two-phone-images). Do not bake Play into this image.
 
 This phase proves Cuttlefish can run on OCI ARM64 with:
 
@@ -11,9 +11,9 @@ This phase proves Cuttlefish can run on OCI ARM64 with:
 - WebRTC endpoint exposed
 - camera service visible from Android (`dumpsys media.camera`)
 
-Phase 1 is ingest-only (Cuttlefish). GApps / Play automation uses Redroid — see [`RUNTIME-SPLIT.md`](./RUNTIME-SPLIT.md).
+Phase 1 is ingest-only (Cuttlefish). GApps / Play automation uses Redroid — see [`RUNTIME-SPLIT.md`](../../README.md#why-there-are-two-phone-images).
 
-For RTMP ingest bridge implementation, continue with [`docs/CUTTLEFISH_PHASE2_RTMP_BRIDGE.md`](docs/CUTTLEFISH_PHASE2_RTMP_BRIDGE.md).
+For RTMP ingest bridge implementation, continue with [`docs/CUTTLEFISH_PHASE2_RTMP_BRIDGE.md`](CUTTLEFISH_PHASE2_RTMP_BRIDGE.md).
 
 ## Recommended OCI Shape
 

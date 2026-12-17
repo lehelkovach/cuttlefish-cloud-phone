@@ -62,10 +62,10 @@ Always `200`. Tries to connect ADB, checks Play packages, and reports whether
   "adb_target": "127.0.0.1:5555",
   "auth": {"required": true, "presented": true, "ok": true},
   "usable": true,
-  "runtime": "redroid",
-  "gapps": {"gms": true, "play_store": true, "gsf": true, "ready": true},
+  "runtime": "cuttlefish",
+  "gapps": {"gms": false, "play_store": false, "gsf": false, "ready": false},
   "appium": {"url": "http://127.0.0.1:4723", "ready": false, "backend": "adb"},
-  "vnc": {"protocol": "rfb", "port": 5900, "width": 1280, "height": 720, "fps": 30, "clients": 0, "frames": 0, "runtime": "redroid"},
+  "vnc": {"protocol": "rfb", "port": 5900, "width": 1280, "height": 720, "fps": 30, "clients": 0, "frames": 0, "runtime": "cuttlefish"},
   "state": {"proxy": {...}, "location": {...}, "connected": true, "last_adb_error": "", "ui_backend": "adb"}
 }
 ```
@@ -301,7 +301,7 @@ curl -s -X POST $API/apps/install -H "Authorization: Bearer $API_TOKEN" \
 Store app on the phone: it opens `market://details?id=<package>`, taps
 **Install** and waits until `pm path` finds the package. It only works after
 the phone's owner has registered the device and signed in to Play on it
-([GAPPS-AND-APP-INSTALL.md](../GAPPS-AND-APP-INSTALL.md#play-certification-and-sign-in-the-owners-steps)).
+([GAPPS-AND-APP-INSTALL.md](https://github.com/lehelkovach/redroid-cloud-phone/blob/master/docs/GAPPS-AND-APP-INSTALL.md#play-certification-and-sign-in-the-owners-steps)).
 
 - `409 gapps_missing` when Play services or the Play Store are not installed.
 - `409 play_sign_in_required` with `owner_action` when no Google account is
