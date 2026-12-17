@@ -1,6 +1,5 @@
 #!/bin/bash
-# CLI for Redroid GApps automation phones and Cuttlefish ingest hosts.
-# See docs/RUNTIME-SPLIT.md
+# CLI for a Cuttlefish ingest phone host. See README.md.
 
 set -euo pipefail
 
@@ -9,51 +8,38 @@ SCRIPTS_DIR="$ROOT_DIR/scripts"
 
 usage() {
     cat <<'EOF'
-cloud-phone
+cloud-phone (cuttlefish-cloud-phone)
 
-Redroid    = default OCI automation pool (GApps / Play / mobile IO).
-Cuttlefish = on-demand camera/mic ingest (nginx-rtmp + v4l2 sinks).
+A Cuttlefish Android VM on a Linux host with KVM, whose camera and microphone
+show a live stream published from OBS (RTMP -> nginx-rtmp -> FFmpeg -> sinks),
+driven over HTTP by the Control API.
 
 Usage:
   ./cloud-phone <command> [options]
 
-Redroid (GApps automation pool):
-  deploy-redroid    Create/reuse OCI host and install Redroid + GApps stack
-  redroid-up        Start a Redroid container (Playwright-like phone)
-  redroid-down      Stop and remove a Redroid container
-  gapps-install     Install operator-supplied GApps zip into Redroid
-  gapps-check       Validate Play/GMS packages on ADB
-  gapps-image       Bake a GApps zip into a Redroid image (recommended over gapps-install)
-  host-check        Read-only: can this host run Redroid (binder, Docker, RAM) / Cuttlefish (KVM)?
-  verify-phone      Control API + optional GApps health on a Redroid host
-  real-app-smoke    Install 3 F-Droid apps and drive them through the Control API (real phone)
-
-Cuttlefish (ingest, spawn only when a camera stream is needed):
-  deploy            Create/reuse OCI host and install Cuttlefish stack
-  verify-ingest     Verify runtime + RTMP video/audio ingest
+Host:
+  deploy            Create/reuse an OCI host and install the Cuttlefish stack
+  verify-ingest     Verify the runtime and RTMP video/audio ingest
   bridge-test       Synthetic OBS -> nginx-rtmp -> bridge, pixel-exact check (--local | --vm IP)
   obs-check         End-to-end check while a real OBS session is streaming (--local | --vm IP)
 
-Either runtime:
-  deploy-golden     Deploy a host from golden image (--platform redroid|cuttlefish)
-  deploy-fleet      Deploy a pool from one golden image
-  create-golden     Create golden image from a configured source instance
-  prepare-golden    Prepare current host for image capture
+Golden images:
+  create-golden     Create a golden image from a configured source instance
+  prepare-golden    Prepare the current host for image capture
 
-Control plane:
-  api-run           Run control API locally
-  orchestrator-run  Run orchestrator locally
-  test              Offline suites + dual-pool ladder (--coverage, --suite, --list, --live)
+Control API and tests:
+  api-run           Run the Control API locally
+  test              Offline suites (--coverage, --suite, --list)
   help              Show this help
 
+Pools, leases and routing live in oslo-orchestrator; Redroid phones with
+Google Play live in redroid-cloud-phone.
+
 Examples:
-  ./cloud-phone deploy-redroid --name redroid-source --ocpus 2 --memory 8
-  GAPPS_ZIP=/opt/gapps/gapps.zip ./cloud-phone gapps-install --name redroid
-  ./cloud-phone deploy-golden --platform redroid --image-id <ocid> --name phone-1
-  ./cloud-phone test --coverage
   ./cloud-phone deploy --name cuttlefish-source --ocpus 4 --memory 24
   ./cloud-phone verify-ingest --vm <OCI_PUBLIC_IP>
   ./cloud-phone obs-check --vm <OCI_PUBLIC_IP> --snapshot ./obs-frame.png
+  ./cloud-phone test --coverage
 EOF
 }
 
@@ -67,17 +53,8 @@ cmd="${1:-help}"
 shift || true
 
 case "$cmd" in
-    deploy-redroid)
-        run_script "$SCRIPTS_DIR/deploy-redroid-oci.sh" "$@"
-        ;;
     deploy)
         run_script "$SCRIPTS_DIR/deploy-cuttlefish-oci.sh" "$@"
-        ;;
-    deploy-golden)
-        run_script "$SCRIPTS_DIR/deploy-from-golden.sh" "$@"
-        ;;
-    deploy-fleet)
-        run_script "$SCRIPTS_DIR/deploy-golden-fleet.sh" "$@"
         ;;
     verify-ingest)
         run_script "$SCRIPTS_DIR/verify-cuttlefish-ingest.sh" "$@"
@@ -88,41 +65,14 @@ case "$cmd" in
     obs-check)
         run_script "$SCRIPTS_DIR/obs-e2e-check.sh" "$@"
         ;;
-    verify-phone)
-        run_script "$SCRIPTS_DIR/verify-redroid-phone.sh" "$@"
-        ;;
     create-golden)
         run_script "$SCRIPTS_DIR/create-golden-image.sh" "$@"
         ;;
     prepare-golden)
         run_script "$SCRIPTS_DIR/prepare-golden-image.sh" "$@"
         ;;
-    redroid-up)
-        run_script "$SCRIPTS_DIR/redroid-up.sh" "$@"
-        ;;
-    redroid-down)
-        run_script "$SCRIPTS_DIR/redroid-up.sh" --down "$@"
-        ;;
-    gapps-install)
-        run_script "$SCRIPTS_DIR/install-gapps-redroid.sh" "$@"
-        ;;
-    gapps-check)
-        run_script "$SCRIPTS_DIR/install-gapps-redroid.sh" --validate-only "$@"
-        ;;
-    gapps-image)
-        run_script "$SCRIPTS_DIR/build-gapps-image.sh" "$@"
-        ;;
-    host-check)
-        run_script "$SCRIPTS_DIR/check-redroid-host.sh" "$@"
-        ;;
-    real-app-smoke)
-        python3 "$SCRIPTS_DIR/real-app-smoke.py" "$@"
-        ;;
     api-run)
         python3 "$ROOT_DIR/api/server.py" "$@"
-        ;;
-    orchestrator-run)
-        python3 "$ROOT_DIR/orchestrator/server.py" "$@"
         ;;
     test)
         run_script "$SCRIPTS_DIR/run-tests.sh" "$@"

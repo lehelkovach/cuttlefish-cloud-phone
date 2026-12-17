@@ -5,7 +5,7 @@ set -euo pipefail
 
 INSTANCE_IP="${1:-}"
 IMAGE_NAME="${2:-}"
-PLATFORM="${3:-redroid}"
+PLATFORM="${3:-cuttlefish}"
 
 SSH_KEY="${SSH_KEY_FILE:-$HOME/.ssh/android_arm_cloud_phone_oci}"
 COMPARTMENT_ID="${COMPARTMENT_ID:-}"
@@ -28,7 +28,7 @@ Usage: ./scripts/create-golden-image.sh <instance-ip> [image-name] [platform]
 Arguments:
   instance-ip     Public IP of source instance
   image-name      Custom image display name
-  platform        redroid (default) | cuttlefish
+  platform        cuttlefish (default) | redroid
 EOF
 }
 

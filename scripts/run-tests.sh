@@ -1,5 +1,5 @@
 #!/bin/bash
-# Unified test runner with coverage + dual-pool ladder suites.
+# Test runner for the Cuttlefish host and its Control API.
 #
 #   ./cloud-phone test                # offline suites (no device, no OCI)
 #   ./cloud-phone test --coverage     # + line coverage report
@@ -23,34 +23,14 @@ OFFLINE_SUITES=(
     "logging:tests.test_logging"
     "control-api:tests.test_control_api"
     "device-input:tests.test_device_input"
-    "procedures:tests.test_procedures"
-    "orchestrator:tests.test_orchestrator_unit"
-    "sessions:tests.test_user_sessions"
-    "browser-slots:tests.test_browser_slots"
-    "gapps:tests.test_gapps_zip"
-    "gapps-health:tests.test_gapps_health"
-    "gapps-image:tests.test_gapps_image"
     "app-install:tests.test_app_install"
     "scripts-contract:tests.test_scripts_contract"
     "rtmp-bridge:tests.test_rtmp_bridge_contract"
     "ui-control:tests.test_ui_control"
-    "runtime-pool:tests.test_runtime_pool"
-    "mobile-e2e:tests.test_mobile_e2e_scenario"
-    "procedure-api:tests.test_procedure_api"
-    "isolation:tests.test_isolation"
-    "isolation-gate:tests.test_isolation_gate"
-    "real-app-smoke:tests.test_real_app_smoke"
-    "user-volumes:tests.test_user_volumes"
-    "user-volumes-real:tests.test_user_volumes_real"
-    "oci-provider:tests.test_oci_compute_provider"
-    "hibernate:tests.test_hibernate"
     "mobile-ready:tests.test_mobile_ready"
 )
 
 SCRIPT_SUITES=(
-    "orchestrator-integration:tests/test_orchestrator_integration.py"
-    "orchestrator-e2e:tests/test_orchestrator_e2e.py"
-    "ladder-e2e:tests/test_ladder_e2e.py"
 )
 
 COVERAGE="false"
@@ -240,11 +220,11 @@ COVERAGE_STATUS=0
 if [[ "$COVERAGE" == "true" ]]; then
     log_info "coverage report (fail-under=${FAIL_UNDER}%)"
     $COVERAGE_BIN report \
-        --include='api/*,orchestrator/*' \
+        --include='api/*' \
         --omit='*/test_*,*/venv/*,*/.venv/*' \
         --fail-under="$FAIL_UNDER" | tee "$REPORT_DIR/coverage.txt" >&2
     COVERAGE_STATUS=${PIPESTATUS[0]}
-    $COVERAGE_BIN html --include='api/*,orchestrator/*' \
+    $COVERAGE_BIN html --include='api/*' \
         -d "$REPORT_DIR/htmlcov" >/dev/null 2>&1 || true
     $COVERAGE_BIN xml -o "$REPORT_DIR/coverage.xml" >/dev/null 2>&1 || true
     if [[ $COVERAGE_STATUS -ne 0 ]]; then
