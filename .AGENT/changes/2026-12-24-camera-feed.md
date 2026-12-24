@@ -6,3 +6,4 @@
 - **Verified by:** `tests/test_camera_feed.py`; a run with real OBS Studio 30.0.2 and nginx-rtmp (report `2026-12-24-obs-as-phone-camera.md`). Not verified: a booted Cuttlefish guest (no KVM host), the systemd units on a host.
 - **User or operator action:** none; the bridge stays the default.
 - **Visible to users:** yes
+- **Later the same day:** `v4l2_stream_proxy` did not work on a real guest; see `2026-12-24-camera-on-a-real-guest.md`.

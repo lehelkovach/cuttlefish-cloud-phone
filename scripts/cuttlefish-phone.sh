@@ -54,11 +54,22 @@ wait_up() {
     return 1
 }
 
+# Android shows its lock screen after every boot, a little after it says it has booted,
+# and an app opened behind it is not seen.
+unlock() {
+    on_phone locksettings set-disabled true >/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        on_phone input keyevent KEYCODE_WAKEUP || true
+        on_phone wm dismiss-keyguard || true
+        sleep 1
+        if [[ "$(on_phone dumpsys window policy || true)" == *showing=false* ]]; then return 0; fi
+    done
+    say "the lock screen may still be showing"
+}
+
 # What a new phone needs once: a screen that stays on, and a camera app past its first questions.
 prepare_new() {
     on_phone settings put global stay_on_while_plugged_in 7 || true
-    on_phone input keyevent KEYCODE_WAKEUP || true
-    on_phone wm dismiss-keyguard || true
     local app permission next
     for app in $(on_phone pm list packages com.android.camera2 | sed -n 's/^package://p'); do
         for permission in CAMERA RECORD_AUDIO ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do
@@ -90,10 +101,12 @@ case "${1:-}" in
             as_user cvd start || { as_user cvd stop || true; as_user cvd start; } \
                 || die "the phone does not start. Its data is kept; 'erase' deletes it and the next start makes a new phone"
             wait_up || die "started, but Android was not up after $BOOT_SECONDS s"
+            unlock
         else
             say "making the phone"
             as_user "${CREATE[@]}" || die "cvd create failed; see the newest launcher.log under /var/tmp/cvd"
             wait_up || die "made, but Android was not up after $BOOT_SECONDS s"
+            unlock
             prepare_new
         fi
         say "up"

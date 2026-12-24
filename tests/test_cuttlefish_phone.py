@@ -28,6 +28,8 @@ shift 3
 case "$*" in
   "getprop sys.boot_completed") echo 1 ;;
   "pm list packages com.android.camera2") echo package:com.android.camera2 ;;
+  "wm dismiss-keyguard") echo x >> "$T/dismissed"; [ "$(wc -l < "$T/dismissed")" -ge 3 ] && touch "$T/open" ;;
+  "dumpsys window policy") [ -e "$T/open" ] && echo "    showing=false" || echo "    showing=true" ;;
   *uiautomator*) echo '<node text="NEXT" class="b" bounds="[300,1150][420,1230]" />' ;;
 esac
 '''
@@ -67,6 +69,16 @@ class Phone(unittest.TestCase):
         self.assertEqual(self.run_phone("start").returncode, 0)
         self.assertIn("cvd start", self.calls())
         self.assertFalse([c for c in self.calls() if "create" in c or "reset" in c or "input tap" in c])
+
+    def test_every_start_ends_past_the_lock_screen(self):
+        """After a stop and a start the phone sat on its lock screen, and the camera opened behind it."""
+        for made_before in (False, True):
+            with self.subTest(made_before=made_before):
+                for f in ("calls", "dismissed", "open", "up"):
+                    (self.t / f).unlink(missing_ok=True)
+                self.assertEqual(self.run_phone("start").returncode, 0)
+                self.assertTrue((self.t / "open").exists(), "it asks again until the lock screen is gone")
+                self.assertEqual(any("locksettings set-disabled true" in c for c in self.calls()), True)
 
     def test_a_phone_listed_as_running_after_a_power_cut_is_stopped_then_started(self):
         (self.t / "phone").touch()

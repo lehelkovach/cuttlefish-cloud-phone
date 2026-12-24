@@ -3,7 +3,7 @@
 - **Date:** 2026-12-24
 - **Asked by:** the owner
 - **Question:** can a live OBS stream be what an Android phone's camera app shows?
-- **Verdict:** yes on the Android emulator, live. For Cuttlefish the feed is built and checked up to the pipe the guest reads; no guest has been booted.
+- **Verdict:** yes, on a real Cuttlefish guest and on the Android emulator. Open: the stock camera app shows the picture stretched tall.
 
 ## Shown on the Android emulator (Android 9, no KVM, one container)
 
@@ -13,16 +13,30 @@
 - Restarting OBS: the picture came back with no action on the phone (n=1).
 - A test script photographed the phone's screen and asked a vision model whether someone was waving: "not yet" on an empty scene, "waving" 9.6 s after a cartoon person was switched on in OBS (n=1). This was the script, not OSLO.
 
-## Shown for Cuttlefish
+## Shown on a real Cuttlefish guest (Android 17, OCI VM.Standard.E5.Flex, 4 OCPU / 32 GB, Ubuntu 24.04)
 
-- Source read at `google/android-cuttlefish` `2eb3942`: `--media=v4l2_stream_proxy:input_path=PIPE:input_width=W:input_height=H:input_fps=F[:lens_facing=BACK|FRONT]` reads raw yuv420p frames from a named pipe and reopens it at end of file.
-- `cuttlefish-camera-feed.sh` with the same OBS stream and a reader that behaves that way, 38 s at 1280x720: 583 whole frames, 0 partial. OBS stopped streaming: card about 11 s after the click; started again: live picture about 9 s after the click (n=1 each). The rate was 15 fps, with OBS and an emulated phone on the same 4 CPUs, so it says nothing about a real host.
+From a clean Ubuntu image, installed only by `install-cuttlefish-cloud-phone.sh --setup-host --camera-feed back` (commit eab7bf0), driven through the Control API. The stream was a drawn, waving figure with a clock.
+
+| Check | Result |
+|---|---|
+| Install, to a healthy phone | 376 s (another run: 368 s) |
+| Wrong stream key | refused |
+| Right key, camera app opened | the stream is the preview; clock 22:50:55 in a picture taken at 22:50:56 (n=1; an earlier run 1 s, n=1) |
+| `GET /ingest` asked 20 times while streaming | 20 of 20 "publishing" |
+| Stream stopped | waiting card in the picture 14 s later |
+| Stream started again, twice | picture back both times (looked 14 s and 8 s later) |
+| Reboot | healthy 58 s after boot, a setting saved before it was kept (n=1, run before) |
+| From the phone | the web is reachable; the cloud's metadata address is refused |
+
+What did not work, and why:
+
+- `v4l2_stream_proxy`: Android listed 0 cameras (back 1280x720, external 1280x720, back 640x480). The patched emulated camera replaced it.
+- USERPTR buffers: the phone's camera service failed with `VIDIOC_REQBUFS failed: Invalid argument` and the app said "Can't connect to the camera". MMAP works.
+- One nginx worker per CPU: the Control API said "publishing" while the camera showed the waiting card, because nginx-rtmp keeps a stream inside the worker it arrived at. The test had replaced that line of the config, so it did not see it. Now one worker, and the test uses the config as it is.
+- `crosvm` without an AppArmor profile: `VIRTUAL_DEVICE_BOOT_FAILED` on Ubuntu 24.04.
 
 ## Not shown
 
-- A Cuttlefish guest booting, listing this camera, or previewing it.
 - The microphone.
-
-## Next
-
-One x86 KVM host for a few hours: boot the guest with the flag, `dumpsys media.camera`, open the camera app, compare the clock.
+- A person's OBS over the internet: the stream in these runs was ffmpeg on the host itself, a drawn figure waving and a clock.
+- OSLO and the orchestrator driving this phone.

@@ -101,6 +101,9 @@ like its source); without that file it shows Google's own test scene.
 - **Nobody streaming, or OBS stops:** a grey card with a frame.
 - **Sizes:** the phone sees one 640x480 camera, so the sides of a 16:9 picture are cut.
 - **One camera at a time.** The service feeds one pipe.
+- **Known limit:** the phone reports a sensor orientation of 0, so the stock camera app,
+  held upright, stretches its preview tall (about 1.8 times). Photos keep their proportions.
+  The value is built into the Android image, which has no file to set it.
 
 ## Ports on a Cuttlefish host
 
