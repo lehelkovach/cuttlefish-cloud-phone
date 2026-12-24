@@ -21,6 +21,10 @@
 #   --instance-name NAME        CVD instance name (default: cvd-arm64-1)
 #   --webrtc-port PORT          WebRTC port (default: 8443)
 #   --base-instance-num N       Base instance number (default: 1)
+#   --media VALUE               Camera for the guest, passed to launch_cvd as --media=VALUE;
+#                               repeat for a second one. cuttlefish-camera-feed.sh
+#                               --print-media-flag prints the value
+#   --print-launch              Print the launch command and exit
 #   --help                      Show help
 #
 # Notes:
@@ -48,9 +52,11 @@ DO_LAUNCH=true
 INSTANCE_NAME="cvd-arm64-1"
 WEBRTC_PORT="8443"
 BASE_INSTANCE_NUM="1"
+MEDIA_ARGS=""
+PRINT_LAUNCH=false
 
 usage() {
-    sed -n '1,40p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '1,34p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -89,6 +95,19 @@ while [[ $# -gt 0 ]]; do
             WEBRTC_PORT="${2:-8443}"
             shift 2
             ;;
+        --media)
+            # Goes into a shell line, so only the characters a media value needs.
+            if [[ ! "${2:-}" =~ ^[A-Za-z0-9_.:=/-]+$ ]]; then
+                echo "Invalid --media value" >&2
+                exit 1
+            fi
+            MEDIA_ARGS+=" --media=$2"
+            shift 2
+            ;;
+        --print-launch)
+            PRINT_LAUNCH=true
+            shift
+            ;;
         --base-instance-num)
             BASE_INSTANCE_NUM="${2:-1}"
             shift 2
@@ -115,6 +134,12 @@ done
 if [[ -z "$VM_HOST" && -n "$ENV_VM_HOST" ]]; then
     VM_HOST="$ENV_VM_HOST"
     RUN_MODE="remote"
+fi
+
+LAUNCH_LINE="launch_cvd --daemon --instance_name=$INSTANCE_NAME --base_instance_num=$BASE_INSTANCE_NUM --start_webrtc=true --webrtc_sig_server_port=$WEBRTC_PORT$MEDIA_ARGS"
+if [[ "$PRINT_LAUNCH" == true ]]; then
+    echo "$LAUNCH_LINE"
+    exit 0
 fi
 
 SSH_CMD=()
@@ -205,7 +230,7 @@ if [[ "$DO_LAUNCH" == true ]]; then
     run_shell "cvd stop --clear_instance_dirs --instance_name $INSTANCE_NAME >/dev/null 2>&1 || true"
 
     say "Launching Cuttlefish instance"
-    run_shell "HOME=\$HOME launch_cvd --daemon --instance_name=$INSTANCE_NAME --base_instance_num=$BASE_INSTANCE_NUM --start_webrtc=true --webrtc_sig_server_port=$WEBRTC_PORT >/tmp/${INSTANCE_NAME}-launch.log 2>&1"
+    run_shell "HOME=\$HOME $LAUNCH_LINE >/tmp/${INSTANCE_NAME}-launch.log 2>&1"
     sleep 10
 
     if run_shell "cvd fleet | grep -q $INSTANCE_NAME"; then

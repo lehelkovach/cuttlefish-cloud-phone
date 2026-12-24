@@ -18,6 +18,8 @@
 #   --back-sink URI           Back sink URI
 #   --mic-sink URI            Mic sink URI
 #   --bridge-mode MODE        clean (pixel copy, default) | encode (legacy libx264/mpegts)
+#   --camera-feed back|front  Show the stream as this camera of the phone (needs host tools
+#                             with v4l2_stream_proxy); replaces the bridge
 #   --skip-tools-check        Do not fail if launch_cvd/cvd are missing
 #   --help                    Show help
 
@@ -34,6 +36,7 @@ BACK_SINK_URI="udp://127.0.0.1:23001?pkt_size=1316"
 MIC_SINK_URI="udp://127.0.0.1:23010?pkt_size=1316"
 BRIDGE_MODE="clean"
 SKIP_TOOLS_CHECK="false"
+CAMERA_FEED=""
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -58,6 +61,8 @@ Options:
   --back-sink URI           Back sink URI
   --mic-sink URI            Mic sink URI
   --bridge-mode MODE        clean (pixel copy, default) | encode (legacy libx264/mpegts)
+  --camera-feed back|front  Show the stream as this camera of the phone (needs host tools
+                            with v4l2_stream_proxy); replaces the bridge
   --skip-tools-check        Do not fail if launch_cvd/cvd are missing
   --help                    Show help
 EOF
@@ -72,11 +77,17 @@ while [[ $# -gt 0 ]]; do
         --back-sink) BACK_SINK_URI="${2:-$BACK_SINK_URI}"; shift 2 ;;
         --mic-sink) MIC_SINK_URI="${2:-$MIC_SINK_URI}"; shift 2 ;;
         --bridge-mode) BRIDGE_MODE="${2:-$BRIDGE_MODE}"; shift 2 ;;
+        --camera-feed) CAMERA_FEED="${2:-}"; shift 2 ;;
         --skip-tools-check) SKIP_TOOLS_CHECK="true"; shift ;;
         --help|-h) usage; exit 0 ;;
         *) log_error "Unknown option: $1"; usage; exit 1 ;;
     esac
 done
+
+if [[ -n "$CAMERA_FEED" && "$CAMERA_FEED" != "back" && "$CAMERA_FEED" != "front" ]]; then
+    log_error "--camera-feed must be back or front"
+    exit 1
+fi
 
 if [[ $EUID -ne 0 ]]; then
     log_error "Run as root (sudo)."
@@ -84,8 +95,8 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 ARCH="$(uname -m)"
-if [[ "$ARCH" != "aarch64" && "$ARCH" != "arm64" ]]; then
-    log_warn "Detected architecture '$ARCH' (expected ARM64)."
+if [[ "$ARCH" != "aarch64" && "$ARCH" != "arm64" && "$ARCH" != "x86_64" ]]; then
+    log_warn "Detected architecture '$ARCH' (expected x86_64 or ARM64)."
 fi
 
 CPU_COUNT="$(nproc --all || echo 0)"
@@ -120,6 +131,8 @@ sysctl -q -p /etc/sysctl.d/90-cloud-phone-rtmp-bridge.conf || true
 log_info "[3/8] Installing scripts to /opt/cloud-phone-scripts..."
 mkdir -p /opt/cloud-phone-scripts
 cp "$PROJECT_ROOT/scripts/"*.sh /opt/cloud-phone-scripts/
+mkdir -p /opt/cloud-phone-scripts/lib
+cp "$PROJECT_ROOT/scripts/lib/"*.sh /opt/cloud-phone-scripts/lib/
 chmod +x /opt/cloud-phone-scripts/*.sh
 
 log_info "[4/8] Installing Control API..."
@@ -140,6 +153,7 @@ log_info "[5/8] Installing Cuttlefish systemd units..."
 cp "$PROJECT_ROOT/systemd/nginx-rtmp.service" /etc/systemd/system/
 cp "$PROJECT_ROOT/systemd/cuttlefish-launch.service" /etc/systemd/system/
 cp "$PROJECT_ROOT/systemd/cuttlefish-rtmp-bridge.service" /etc/systemd/system/
+cp "$PROJECT_ROOT/systemd/cuttlefish-camera-feed.service" /etc/systemd/system/
 cp "$PROJECT_ROOT/systemd/cuttlefish-cloud-phone.target" /etc/systemd/system/
 cp "$PROJECT_ROOT/systemd/control-api.service" /etc/systemd/system/
 
@@ -147,10 +161,18 @@ cp "$PROJECT_ROOT/systemd/control-api.service" /etc/systemd/system/
 # Control API refuses to listen beyond loopback without it.
 bash "$PROJECT_ROOT/scripts/ensure-api-token.sh" --env-file /etc/cloud-phone/control-api.env
 
+CF_MEDIA=""
+if [[ -n "$CAMERA_FEED" ]]; then
+    CF_MEDIA="$(bash "$PROJECT_ROOT/scripts/cuttlefish-camera-feed.sh" --facing "$CAMERA_FEED" --print-media-flag)"
+fi
+
 mkdir -p /etc/default
 cat > /etc/default/cuttlefish-cloud-phone <<EOF
 CF_INSTANCE_NAME="$INSTANCE_NAME"
 CF_WEBRTC_PORT="$WEBRTC_PORT"
+# The camera that shows the stream (cuttlefish-camera-feed.service); empty CF_MEDIA = none
+CF_CAMERA_FACING="${CAMERA_FEED:-back}"
+CF_MEDIA="$CF_MEDIA"
 RTMP_URL="$RTMP_URL"
 FRONT_SINK_URI="$FRONT_SINK_URI"
 BACK_SINK_URI="$BACK_SINK_URI"
@@ -167,7 +189,14 @@ log_info "[6/8] Reloading and enabling services..."
 systemctl daemon-reload
 systemctl enable nginx-rtmp.service
 systemctl enable cuttlefish-launch.service
-systemctl enable cuttlefish-rtmp-bridge.service
+if [[ -n "$CAMERA_FEED" ]]; then
+    # One reader of the stream: the feed takes the bridge's place.
+    systemctl disable cuttlefish-rtmp-bridge.service 2>/dev/null || true
+    systemctl enable cuttlefish-camera-feed.service
+else
+    systemctl disable cuttlefish-camera-feed.service 2>/dev/null || true
+    systemctl enable cuttlefish-rtmp-bridge.service
+fi
 systemctl enable control-api.service
 systemctl enable cuttlefish-cloud-phone.target
 

@@ -18,10 +18,15 @@ OBS --RTMP--> nginx-rtmp :1935 (app "live", key "cam")
      optional injector commands (you provide)
 ```
 
-**Current state:** the bridge produces the three feeds and the verify script
-checks that they decode. Wiring those feeds into the Cuttlefish guest's camera
-and microphone is not done in this repo; the bridge accepts your own
-"injector" commands for that step. See [OBS-E2E.md](OBS-E2E.md) for the live check.
+**Current state:** two ways to use the stream.
+
+- **Camera feed (new, 2026-12-24):** `scripts/cuttlefish-camera-feed.sh` writes the
+  stream as raw frames into a named pipe, and Cuttlefish itself shows that pipe as
+  the phone's camera (`--media=v4l2_stream_proxy:...`). See "The phone's camera"
+  below. Checked up to the pipe with real OBS; **not yet checked in a booted guest**.
+- **Bridge:** splits the stream into front, back and mic feeds for your own
+  "injector" commands. See [OBS-E2E.md](OBS-E2E.md) for the live check. The
+  microphone still needs one.
 
 ## What you must supply
 
@@ -29,7 +34,7 @@ and microphone is not done in this repo; the bridge accepts your own
 |---|---|---|
 | `/dev/kvm` on the host | Cuttlefish runs the guest as a KVM virtual machine | `test -e /dev/kvm && ls -l /dev/kvm` |
 | Cuttlefish host tools (`launch_cvd`, `cvd`) | Not vendored or installed by this repo | `command -v launch_cvd cvd` |
-| A Cuttlefish guest image for ARM64 | Not vendored or downloaded by this repo | `launch_cvd` boots it |
+| A Cuttlefish guest image for the host's CPU | Not vendored or downloaded by this repo | `launch_cvd` boots it |
 
 Whether an OCI `VM.Standard.A1.Flex` instance exposes `/dev/kvm` is not
 something this repo establishes. Check it on your instance before you invest
@@ -72,6 +77,30 @@ security list rules are in redroid-cloud-phone's
    (unless `--skip-tools-check`), then starts the target.
 
 The deploy script then runs the runtime validation once.
+
+## The phone's camera
+
+```bash
+sudo ./scripts/install-cuttlefish-cloud-phone.sh --camera-feed back
+```
+
+This runs `cuttlefish-camera-feed.service` in place of the bridge and launches the
+guest with the matching flag. To see or use the flag by hand:
+
+```bash
+./scripts/cuttlefish-camera-feed.sh --facing back --print-media-flag
+# v4l2_stream_proxy:input_path=/run/cuttlefish-camera/back:input_width=1280:input_height=720:input_fps=30:lens_facing=BACK
+./scripts/cuttlefish-phase1-setup.sh --local --media "$(./scripts/cuttlefish-camera-feed.sh --print-media-flag)"
+```
+
+- **Host tools:** the option is in `google/android-cuttlefish` 1.61.0 (marked unstable
+  there) and not in 1.56.0.
+- **Nobody streaming:** the camera shows a grey card with a frame.
+- **OBS stops:** the last picture stays for about 10 seconds, then the card. When
+  OBS starts again the picture comes back by itself.
+- **One camera at a time.** The service feeds one pipe.
+- **Unknown until a KVM host runs it:** whether the guest image's camera app lists the
+  device as a back or front camera, and at which sizes.
 
 ## Ports on a Cuttlefish host
 
