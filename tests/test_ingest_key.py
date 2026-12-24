@@ -135,7 +135,7 @@ class IngestForReal(Base):
         conf = (ROOT / "config" / "nginx-rtmp.conf").read_text()
         for a, b in (("listen 1935", "listen 127.0.0.1:19351"), ("127.0.0.1:8081", "127.0.0.1:18081"),
                      ("127.0.0.1:8080", f"127.0.0.1:{self.api.server_port}"), ("/run/nginx.pid", f"{self.td}/pid"),
-                     ("/var/log/nginx", self.td), ("worker_processes auto", "daemon off;\nworker_processes 1")):
+                     ("/var/log/nginx", self.td), ("worker_processes ", "daemon off;\nworker_processes ")):
             self.assertIn(a, conf)
             conf = conf.replace(a, b)
         Path(self.td, "n.conf").write_text(conf)
@@ -178,6 +178,21 @@ class IngestForReal(Base):
         for f in ("access.log", "error.log"):
             if Path(self.td, f).exists():
                 self.assertNotIn(KEY, Path(self.td, f).read_text(), f)
+
+    def test_whoever_asks_finds_the_stream_every_time(self):
+        """nginx-rtmp keeps a stream inside the worker it arrived at: with several, a viewer or a status
+        request that lands on another one finds nothing (seen on a real 8-CPU host, 2026-12-24)."""
+        self.client.post("/ingest/key", json={"stream_key": KEY}, headers=AUTH)
+        for turn in range(2):
+            obs = self.stream(KEY)
+            self.assertTrue(self.wait(True), f"publishes, turn {turn}")
+            self.assertEqual({self.publishing() for _ in range(20)}, {True})
+            views = [subprocess.Popen(["ffmpeg", "-loglevel", "error", "-nostdin", "-rw_timeout", "4000000", "-i",
+                                       "rtmp://127.0.0.1:19351/live/cam", "-frames:v", "1", "-f", "null", "-"],
+                                      stderr=subprocess.DEVNULL) for _ in range(6)]
+            self.assertEqual([v.wait(20) for v in views], [0] * 6)
+            obs.kill()
+            self.assertTrue(self.wait(False), f"ends, turn {turn}")
 
 
 if __name__ == "__main__":
