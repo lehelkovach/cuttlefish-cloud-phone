@@ -33,6 +33,9 @@ What did not work, and why:
 - `v4l2_stream_proxy`: Android listed 0 cameras (back 1280x720, external 1280x720, back 640x480). The patched emulated camera replaced it.
 - USERPTR buffers: the phone's camera service failed with `VIDIOC_REQBUFS failed: Invalid argument` and the app said "Can't connect to the camera". MMAP works.
 - One nginx worker per CPU: the Control API said "publishing" while the camera showed the waiting card, because nginx-rtmp keeps a stream inside the worker it arrived at. The test had replaced that line of the config, so it did not see it. Now one worker, and the test uses the config as it is.
+- After a stop and a start the phone sat on its lock screen with the camera app behind it. Every start now ends past it.
+- After a stop and a start the camera showed Google's built-in scene: a bare `cvd start` does not remember the flags the phone was made with. They are now passed at every start.
+- A setting changed in the second before a stop was gone after the next start; app data from 20 s before was kept. A stop now waits 10 s before it writes to disk.
 - `crosvm` without an AppArmor profile: `VIRTUAL_DEVICE_BOOT_FAILED` on Ubuntu 24.04.
 
 ## Not shown

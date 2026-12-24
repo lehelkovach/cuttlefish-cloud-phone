@@ -115,7 +115,8 @@ case "${1:-}" in
         ;;
     stop)
         # To Android, 'cvd stop' is the battery being pulled: write everything to disk first.
-        on_phone sync || true
+        # It keeps new settings in memory for up to some seconds, where sync does not reach them.
+        if on_phone true; then sleep 10; on_phone sync || true; fi
         if exists; then as_user cvd stop || say "it was not running"; fi
         say "stopped"
         ;;

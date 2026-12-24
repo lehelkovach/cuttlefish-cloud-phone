@@ -40,7 +40,7 @@ class Phone(unittest.TestCase):
         self.td = tempfile.TemporaryDirectory(prefix="cfphone-")
         self.addCleanup(self.td.cleanup)
         self.t = Path(self.td.name)
-        for name, text in {"cvd": CVD, "adb": ADB, "sleep": "#!/bin/bash\n", "pgrep": "#!/bin/bash\nexit 1\n"}.items():
+        for name, text in {"cvd": CVD, "adb": ADB, "sleep": '#!/bin/bash\necho "sleep $*" >> "$T/calls"\n', "pgrep": "#!/bin/bash\nexit 1\n"}.items():
             (self.t / name).write_text(text)
             (self.t / name).chmod(0o755)
 
@@ -108,6 +108,17 @@ class Phone(unittest.TestCase):
         self.assertLess(next(i for i, c in enumerate(calls) if c.endswith("shell sync")), calls.index("cvd stop"))
         self.assertEqual(self.run_phone("status").stdout.strip(), "stopped")
         self.assertEqual(self.run_phone("stop").returncode, 0)
+
+    def test_stop_gives_android_time_to_write_first(self):
+        """A setting changed in the second before a stop was gone after the next start."""
+        (self.t / "phone").touch()
+        (self.t / "up").touch()
+        self.assertEqual(self.run_phone("stop").returncode, 0)
+        c = self.calls()
+        pause = next((i for i, x in enumerate(c) if x.startswith("sleep ") and int(x.split()[1]) >= 10), None)
+        self.assertIsNotNone(pause)
+        self.assertLess(pause, next(i for i, x in enumerate(c) if x.endswith(" sync")))
+        self.assertLess(next(i for i, x in enumerate(c) if x.endswith(" sync")), c.index("cvd stop"))
 
     def test_failures_are_failures(self):
         (self.t / "create-fails").touch()
