@@ -6,8 +6,9 @@ host, with an ingest path OBS → RTMP → nginx-rtmp → FFmpeg → the phone's
 camera and microphone. An HTTP **Control API** drives the phone: screen, taps,
 text, apps, UI tree and logs.
 
-Use it when an app needs a working camera: video calls, ID or document capture,
-QR scanning, AR. If you need Google Play instead, use
+Use it when an app needs a working camera: video calls, QR scanning,
+document scanning, AR, app testing and demos. It is not for passing an identity,
+face or liveness check with a stream. If you need Google Play instead, use
 [redroid-cloud-phone](https://github.com/lehelkovach/redroid-cloud-phone).
 
 ## Why there are two phone images

@@ -93,8 +93,8 @@ guest with the matching flag. To see or use the flag by hand:
 ./scripts/cuttlefish-phase1-setup.sh --local --media "$(./scripts/cuttlefish-camera-feed.sh --print-media-flag)"
 ```
 
-- **Host tools:** the option is in `google/android-cuttlefish` 1.61.0 (marked unstable
-  there) and not in 1.56.0.
+- **Host tools:** the option is in the `cuttlefish-base` 1.60.2 package of Google's stable
+  apt repository (read from the package) and not in 1.56.0.
 - **Nobody streaming:** the camera shows a grey card with a frame.
 - **OBS stops:** the last picture stays for about 10 seconds, then the card. When
   OBS starts again the picture comes back by itself.
@@ -106,7 +106,7 @@ guest with the matching flag. To see or use the flag by hand:
 
 | Port | Service | Exposure |
 |---|---|---|
-| TCP 1935 | nginx-rtmp, app `live` | All interfaces. **Any source may publish.** Playback only from 127.0.0.1 |
+| TCP 1935 | nginx-rtmp, app `live` | All interfaces. Whoever knows the stream key may publish; until one is set the key is `cam`. Playback only from 127.0.0.1 |
 | 127.0.0.1:8081 | nginx HTTP: `/health`, `/stat`, `/stream-status` | Loopback only |
 | TCP 8080 | Control API (`control-api.service`) | `0.0.0.0`, no token unless you add one |
 | TCP 8443 | Cuttlefish WebRTC signalling | As configured |
@@ -132,10 +132,31 @@ In OBS, Settings > Stream:
 
 - Service: Custom
 - Server: `rtmp://<HOST_IP>/live`
-- Stream key: `cam`
+- Stream key: `cam`, until a key is set (next section)
 
 An orchestrator session with `purpose: "camera"` returns the same address in
 its `ingest` block (`rtmp_url`, `rtmp_app`, `stream_key`).
+
+## The stream key
+
+`POST /ingest/key` on the Control API sets who may publish: a key of 16 to 128
+letters, digits, `-` or `_`, or `null` for nobody. The old key stops working at once
+and its stream is cut. Until a key is set, `cam` publishes, so do set one on a host
+whose port 1935 is open to the internet:
+
+```bash
+KEY=$(openssl rand -hex 16)
+curl -s -X POST http://127.0.0.1:8080/ingest/key -H "Authorization: Bearer $API_TOKEN" \
+  -H 'Content-Type: application/json' -d "{\"stream_key\":\"$KEY\"}"
+```
+
+nginx-rtmp asks the Control API about every publisher (`on_publish`) and names an
+accepted stream `cam`, so the feed, the bridge and the status page never see the key.
+Only its SHA-256 is stored (`/etc/cloud-phone/ingest-key`, mode 0600) and it is not
+logged. If the Control API is down, nobody can start publishing. RTMP itself is not
+encrypted: someone on the network path can read the key and the video.
+
+`GET /ingest` says whether a stream is arriving.
 
 ## Verify
 
