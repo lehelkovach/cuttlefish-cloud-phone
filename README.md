@@ -1,13 +1,14 @@
 # cuttlefish-cloud-phone
 
-An Android phone in the cloud whose **camera and microphone show a live stream you
-publish from OBS**. It is Google's Cuttlefish virtual device (a KVM VM) on a Linux
+An Android phone in the cloud whose **camera shows a live stream you publish from
+OBS**. It is Google's Cuttlefish virtual device (a KVM VM) on a Linux
 host, with an ingest path OBS → RTMP → nginx-rtmp → FFmpeg → the phone's virtual
-camera and microphone. An HTTP **Control API** drives the phone: screen, taps,
+camera. The microphone is not connected yet. An HTTP **Control API** drives the phone: screen, taps,
 text, apps, UI tree and logs.
 
-Use it when an app needs a working camera: video calls, ID or document capture,
-QR scanning, AR. If you need Google Play instead, use
+Use it when an app needs a working camera: video calls, QR scanning,
+document scanning, AR, app testing and demos. It is not for passing an identity,
+face or liveness check with a stream. If you need Google Play instead, use
 [redroid-cloud-phone](https://github.com/lehelkovach/redroid-cloud-phone).
 
 ## Why there are two phone images
@@ -16,8 +17,8 @@ QR scanning, AR. If you need Google Play instead, use
 |---|---|---|
 | What it is | Android in a Docker container (Redroid) | Android in a KVM VM (Cuttlefish) |
 | Google Play | Yes (MindTheGapps baked into the image) | No: Cuttlefish does not take GApps reliably |
-| Camera / microphone | No working camera HAL | Yes, fed from OBS over RTMP |
-| Host | Any arm64 or x86 Linux with `binder_linux` (OCI A1 works) | A host with KVM |
+| Camera | No working camera HAL | Yes, fed from OBS over RTMP |
+| Host | Any arm64 or x86 Linux with `binder_linux` (OCI A1 works) | An x86 host with KVM (OCI `VM.Standard.E5.Flex`, not A1) |
 | Start time, density | Seconds; several per host | Minutes; one or two per host |
 
 Both expose the same Control API, so a client (OSLO, a test, your agent) does not
@@ -37,17 +38,15 @@ pip install -r requirements-dev.txt
 ./cloud-phone test --coverage --fail-under 70
 ```
 
-On a KVM host (Ubuntu 22.04+, x86_64 or arm64 with nested virtualisation):
+On an x86_64 host with KVM (checked with Ubuntu 24.04):
 
 ```bash
 sudo ./scripts/install-cuttlefish-cloud-phone.sh --help     # read the options first
-sudo ./scripts/install-cuttlefish-cloud-phone.sh            # Cuttlefish, nginx-rtmp, bridge, Control API
-./cloud-phone verify-ingest --local
+sudo ./scripts/install-cuttlefish-cloud-phone.sh --setup-host --camera-feed back   # everything, about 6 minutes
 ```
 
 Or create an OCI host and install in one step: `./cloud-phone deploy --help`.
-The full walk-through, including what you must supply (Cuttlefish host packages,
-an Android image, OCI details), is in
+The full walk-through is in
 [docs/cuttlefish-ingest.md](docs/cuttlefish-ingest.md).
 
 Then point OBS at server `rtmp://<host>/live` with stream key `cam` and check it end to

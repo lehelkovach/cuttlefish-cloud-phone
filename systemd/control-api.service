@@ -8,7 +8,7 @@ PartOf=cuttlefish-cloud-phone.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/cloud-phone-api
-ExecStartPre=/bin/bash -c 'adb connect "$${ADB_CONNECT:-127.0.0.1:5555}" >/dev/null 2>&1 || true'
+ExecStartPre=/bin/bash -c 'adb connect "$${ADB_CONNECT:-127.0.0.1:6520}" >/dev/null 2>&1 || true'
 ExecStart=/opt/cloud-phone-api/venv/bin/python server.py
 Restart=on-failure
 RestartSec=5
@@ -20,7 +20,7 @@ User=root
 Environment=PYTHONUNBUFFERED=1
 Environment=API_HOST=0.0.0.0
 Environment=API_PORT=8080
-Environment=ADB_CONNECT=127.0.0.1:5555
+Environment=ADB_CONNECT=127.0.0.1:6520
 Environment=CONFIG_FILE=/etc/cloud-phone/config.json
 EnvironmentFile=-/etc/default/cuttlefish-cloud-phone
 # API_TOKEN, mode 0600, generated on the host by scripts/ensure-api-token.sh.

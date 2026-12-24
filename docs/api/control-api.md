@@ -458,6 +458,16 @@ count for logging.
 `type` is a comma-separated list of labels (see [logging.md](../logging.md));
 `n` defaults to 200. The buffer holds `LOG_RING_SIZE` lines (default 4000).
 
+## Stream ingest
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /ingest` | | `{"success": true, "publishing", "since", "facing"}`; `since` is UTC or `null`; 503 when nginx-rtmp does not answer |
+| `POST /ingest/key` | `{"stream_key": "<16-128 letters, digits, - or _>"}` or `{"stream_key": null}` | `{"success": true}`; 400 for a bad key. Ends the current stream |
+| `POST /ingest/publish` | form fields from nginx-rtmp's `on_publish` | this machine only, no token: 200 or 302 to accept, 403 to refuse |
+
+See [the stream key](../cuttlefish-ingest.md#the-stream-key).
+
 ## Legacy: `api/agent_api.py`
 
 `api/agent_api.py` is a separate, older Flask app with routes such as

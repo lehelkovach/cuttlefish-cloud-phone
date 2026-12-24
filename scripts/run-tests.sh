@@ -26,6 +26,9 @@ OFFLINE_SUITES=(
     "app-install:tests.test_app_install"
     "scripts-contract:tests.test_scripts_contract"
     "rtmp-bridge:tests.test_rtmp_bridge_contract"
+    "camera-feed:tests.test_camera_feed"
+    "cuttlefish-phone:tests.test_cuttlefish_phone"
+    "ingest-key:tests.test_ingest_key"
     "ui-control:tests.test_ui_control"
     "mobile-ready:tests.test_mobile_ready"
 )
@@ -75,7 +78,7 @@ while [[ $# -gt 0 ]]; do
             case "${2:-}" in
                 0) SUITE="logging,scripts-contract,ui-control" ;;
                 1) SUITE="control-api,device-input,app-install,mobile-ready" ;;
-                2) SUITE="rtmp-bridge" ;;
+                2) SUITE="rtmp-bridge,camera-feed,cuttlefish-phone,ingest-key" ;;
                 4) LIVE="true"; SUITE="agent-api" ;;
                 *) log_error "unknown rung $2"; exit 1 ;;
             esac

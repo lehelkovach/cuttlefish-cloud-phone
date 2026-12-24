@@ -1,0 +1,23 @@
+[Unit]
+Description=OBS stream to the Cuttlefish guest's camera
+After=nginx-rtmp.service
+Wants=nginx-rtmp.service
+Before=cuttlefish-launch.service
+Conflicts=cuttlefish-rtmp-bridge.service
+PartOf=cuttlefish-cloud-phone.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/cuttlefish-cloud-phone
+RuntimeDirectory=cuttlefish-camera
+# The camera program finds the pipe by its path again after a restart.
+RuntimeDirectoryPreserve=restart
+ExecStart=/bin/bash /opt/cloud-phone-scripts/cuttlefish-camera-feed.sh --facing ${CF_CAMERA_FACING} --rtmp-url ${RTMP_URL} --owner ${CF_USER}
+KillMode=mixed
+TimeoutStopSec=10
+Restart=always
+RestartSec=3
+User=root
+
+[Install]
+WantedBy=cuttlefish-cloud-phone.target

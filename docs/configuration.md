@@ -94,7 +94,7 @@ variable in `.env.example` is not read by the deploy scripts.
 
 | Variable | Default | What it does | Read at |
 |---|---|---|---|
-| `VM_HOST`, `DEV_INSTANCE` | empty | Default host for the Cuttlefish validate, setup and bridge-test scripts | `scripts/cuttlefish-phase1-validate.sh:32` |
+| `VM_HOST`, `DEV_INSTANCE` | empty | Default host for the Cuttlefish validate and bridge-test scripts | `scripts/cuttlefish-phase1-validate.sh:32` |
 | `SSH_KEY` | `~/.ssh/android_arm_cloud_phone_oci` | Private key for `verify-ingest` | `scripts/verify-cuttlefish-ingest.sh:30` |
 
 ## Tests
@@ -114,6 +114,6 @@ variable in `.env.example` is not read by the deploy scripts.
 
 | Host | File | Read by |
 |---|---|---|
-| Cuttlefish | `/etc/default/cuttlefish-cloud-phone` (`CF_INSTANCE_NAME`, `CF_WEBRTC_PORT`, `RTMP_URL`, `FRONT_SINK_URI`, `BACK_SINK_URI`, `MIC_SINK_URI`) | `cuttlefish-launch.service`, `cuttlefish-rtmp-bridge.service` |
+| Cuttlefish | `/etc/default/cuttlefish-cloud-phone` (`CF_USER`, `CF_DIR`, `CF_CPUS`, `CF_MEMORY_MB`, `CF_MEDIA`, `ADB_CONNECT`, `CF_API_FROM`, `RTMP_URL`, `FRONT_SINK_URI`, `BACK_SINK_URI`, `MIC_SINK_URI`) | `cuttlefish-launch.service`, `cuttlefish-rtmp-bridge.service` |
 | Cuttlefish | none; use `systemctl edit control-api.service` | `control-api.service` |
 

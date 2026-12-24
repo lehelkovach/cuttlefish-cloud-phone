@@ -1,0 +1,594 @@
+diff -ruN a/emulated_camera/src/device.rs b/emulated_camera/src/device.rs
+--- a/emulated_camera/src/device.rs	2026-12-24 22:18:44.077302418 +0000
++++ b/emulated_camera/src/device.rs	2026-12-24 22:27:41.000000000 +0000
+@@ -75,6 +75,8 @@
+     TestPatterns,
+     /// Emulated physical scene.
+     EmulatedScene,
++    /// Live video from a pipe, see [`crate::pattern::stream`].
++    Stream,
+ }
+ 
+ impl FrameSource {
+@@ -83,6 +85,7 @@
+         match self {
+             FrameSource::TestPatterns => params.test_pattern.generator(),
+             FrameSource::EmulatedScene => &PIPELINE,
++            FrameSource::Stream => &crate::pattern::stream::STREAM,
+         }
+     }
+ }
+@@ -683,6 +686,7 @@
+             return Err(libc::EINVAL);
+         }
+         if memory != M::MEMORY_TYPE {
++            log::warn!("REQBUFS asks for {memory:?} buffers, this camera has {:?}", M::MEMORY_TYPE);
+             return Err(libc::EINVAL);
+         }
+         if *session.streaming.lock().unwrap() {
+@@ -925,8 +929,13 @@
+         flags: QueryCtrlFlags,
+     ) -> IoctlResult<bindings::v4l2_query_ext_ctrl> {
+         let requested_id: u32 = unsafe { std::mem::transmute(id) };
+-        self.controls
+-            .query_ext_ctrl(requested_id, flags.contains(QueryCtrlFlags::NEXT))
++        let answer = self
++            .controls
++            .query_ext_ctrl(requested_id, flags.contains(QueryCtrlFlags::NEXT));
++        if answer.is_err() {
++            log::info!("the guest asked for control {requested_id:#x}, which this camera does not have");
++        }
++        answer
+     }
+ 
+     fn querymenu(
+@@ -939,7 +948,11 @@
+     }
+ 
+     fn g_ctrl(&mut self, _session: &Self::Session, id: u32) -> IoctlResult<bindings::v4l2_control> {
+-        self.controls.g_ctrl(id)
++        let answer = self.controls.g_ctrl(id);
++        if answer.is_err() {
++            log::info!("the guest read control {id:#x}, which this camera does not have");
++        }
++        answer
+     }
+ 
+     fn s_ctrl(
+diff -ruN a/emulated_camera/src/pattern/mod.rs b/emulated_camera/src/pattern/mod.rs
+--- a/emulated_camera/src/pattern/mod.rs	2026-12-24 22:18:44.077466960 +0000
++++ b/emulated_camera/src/pattern/mod.rs	2026-12-24 22:04:41.000000000 +0000
+@@ -18,6 +18,7 @@
+ pub mod julia_set;
+ pub mod pulse;
+ pub mod smpte;
++pub mod stream;
+ 
+ /// Generator for a single multi-planar YUV 4:2:0 frame.
+ ///
+diff -ruN a/emulated_camera/src/pattern/stream.rs b/emulated_camera/src/pattern/stream.rs
+--- a/emulated_camera/src/pattern/stream.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/emulated_camera/src/pattern/stream.rs	2026-12-24 22:04:41.000000000 +0000
+@@ -0,0 +1,218 @@
++//! Live video as the camera's picture: raw YUV 4:2:0 frames read from a named pipe.
++//!
++//! A thread reads the pipe all the time and keeps only the newest whole frame, so the picture
++//! never lags behind the stream. When the writer goes away the last picture stays and the pipe
++//! is opened again.
++
++use std::fs::File;
++use std::io::{Read, Write};
++use std::path::{Path, PathBuf};
++use std::sync::{Arc, Mutex};
++use std::time::Duration;
++
++use crate::pattern::FramePattern;
++use crate::render_params::RenderParams;
++
++/// One YUV 4:2:0 picture, planes one after the other.
++struct Picture {
++    width: usize,
++    height: usize,
++    data: Vec<u8>,
++}
++
++/// Bytes of a `width`x`height` YUV 4:2:0 frame. Both sizes must be even.
++pub fn frame_len(width: u32, height: u32) -> usize {
++    (width * height * 3 / 2) as usize
++}
++
++/// The newest picture of the stream; mid grey until there is one.
++#[derive(Default)]
++pub struct Stream {
++    newest: Mutex<Option<Arc<Picture>>>,
++}
++
++/// The stream shown by `FrameSource::Stream`.
++pub static STREAM: Stream = Stream {
++    newest: Mutex::new(None),
++};
++
++impl Stream {
++    fn show(&self, picture: Picture) {
++        *self.newest.lock().unwrap() = Some(Arc::new(picture));
++    }
++
++    /// Shows every whole frame of `input` until it ends; a cut-off frame at the end is dropped.
++    /// Returns how many frames were shown.
++    pub fn show_all(&self, input: &mut dyn Read, width: u32, height: u32) -> u64 {
++        let mut frames = 0;
++        loop {
++            let mut data = vec![0u8; frame_len(width, height)];
++            if input.read_exact(&mut data).is_err() {
++                return frames;
++            }
++            self.show(Picture {
++                width: width as usize,
++                height: height as usize,
++                data,
++            });
++            frames += 1;
++        }
++    }
++}
++
++/// Reads frames from the pipe at `path` for the life of the process.
++pub fn spawn_reader(path: &Path, width: u32, height: u32) -> std::io::Result<()> {
++    let path: PathBuf = path.into();
++    std::thread::Builder::new()
++        .name("stream-reader".into())
++        .spawn(move || {
++            loop {
++                match File::open(&path) {
++                    Ok(mut pipe) => {
++                        log::info!("stream: reading {}", path.display());
++                        let frames = STREAM.show_all(&mut pipe, width, height);
++                        log::info!("stream: the writer closed the pipe after {frames} frames");
++                    }
++                    Err(e) => log::warn!("stream: cannot open {}: {e}", path.display()),
++                }
++                std::thread::sleep(Duration::from_millis(200));
++            }
++        })?;
++    Ok(())
++}
++
++/// The largest centred part of a `src` plane with the shape of the `dst` plane: (x, y, width, height).
++fn centred(src: (usize, usize), dst: (usize, usize)) -> (usize, usize, usize, usize) {
++    let (sw, sh) = src;
++    let (dw, dh) = dst;
++    if sw * dh > sh * dw {
++        let w = sh * dw / dh;
++        ((sw - w) / 2, 0, w, sh)
++    } else {
++        let h = sw * dh / dw;
++        (0, (sh - h) / 2, sw, h)
++    }
++}
++
++fn write_plane(
++    src: &[u8],
++    src_size: (usize, usize),
++    dst_size: (usize, usize),
++    sink: &mut dyn Write,
++) -> std::io::Result<()> {
++    if src_size == dst_size {
++        return sink.write_all(src);
++    }
++    let (x0, y0, w, h) = centred(src_size, dst_size);
++    let (dw, dh) = dst_size;
++    let columns: Vec<usize> = (0..dw).map(|x| x0 + x * w / dw).collect();
++    let mut line = vec![0u8; dw];
++    for y in 0..dh {
++        let row = &src[(y0 + y * h / dh) * src_size.0..][..src_size.0];
++        for (out, &x) in line.iter_mut().zip(&columns) {
++            *out = row[x];
++        }
++        sink.write_all(&line)?;
++    }
++    Ok(())
++}
++
++impl FramePattern for Stream {
++    fn write(
++        &self,
++        _iteration: u64,
++        _params: &RenderParams,
++        width: u32,
++        height: u32,
++        sink_y: &mut dyn Write,
++        sink_u: &mut dyn Write,
++        sink_v: &mut dyn Write,
++    ) -> Result<(), i32> {
++        let newest = self.newest.lock().unwrap().clone();
++        let grey = || {
++            Arc::new(Picture {
++                width: 2,
++                height: 2,
++                data: vec![128; 6],
++            })
++        };
++        let p = newest.unwrap_or_else(grey);
++        let (w, h) = (width as usize, height as usize);
++        let luma = p.width * p.height;
++        let (y, chroma) = p.data.split_at(luma);
++        let (u, v) = chroma.split_at(luma / 4);
++        let half = (p.width / 2, p.height / 2);
++        write_plane(y, (p.width, p.height), (w, h), sink_y)
++            .and_then(|_| write_plane(u, half, (w / 2, h / 2), sink_u))
++            .and_then(|_| write_plane(v, half, (w / 2, h / 2), sink_v))
++            .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const SIZES: [(u32, u32); 4] = [(320, 240), (640, 480), (1280, 720), (1920, 1080)];
++
++    fn frame(w: u32, h: u32, y: u8, u: u8, v: u8) -> Vec<u8> {
++        let n = (w * h) as usize;
++        [vec![y; n], vec![u; n / 4], vec![v; n / 4]].concat()
++    }
++
++    fn render(s: &Stream, w: u32, h: u32) -> [Vec<u8>; 3] {
++        let [mut y, mut u, mut v] = [Vec::new(), Vec::new(), Vec::new()];
++        s.write(0, &RenderParams::default(), w, h, &mut y, &mut u, &mut v)
++            .unwrap();
++        [y, u, v]
++    }
++
++    #[test]
++    fn full_planes_at_every_size_before_and_after_the_first_frame() {
++        let s = Stream::default();
++        for shown in [false, true] {
++            if shown {
++                s.show_all(&mut frame(1280, 720, 1, 2, 3).as_slice(), 1280, 720);
++            }
++            for (w, h) in SIZES {
++                let n = (w * h) as usize;
++                let lens = render(&s, w, h).map(|p| p.len());
++                assert_eq!(lens, [n, n / 4, n / 4]);
++            }
++        }
++    }
++
++    #[test]
++    fn the_newest_whole_frame_is_shown_and_a_cut_off_one_is_not() {
++        let s = Stream::default();
++        let mut input = frame(320, 240, 10, 20, 30);
++        input.extend(frame(320, 240, 40, 50, 60));
++        input.extend(&frame(320, 240, 70, 80, 90)[..5000]);
++        assert_eq!(s.show_all(&mut input.as_slice(), 320, 240), 2);
++        let [y, u, v] = render(&s, 640, 480);
++        assert!(y.iter().all(|&b| b == 40) && u.iter().all(|&b| b == 50) && v.iter().all(|&b| b == 60));
++    }
++
++    #[test]
++    fn same_size_is_copied_byte_for_byte() {
++        let s = Stream::default();
++        let input: Vec<u8> = (0..frame_len(320, 240)).map(|i| (i % 251) as u8).collect();
++        s.show_all(&mut input.as_slice(), 320, 240);
++        assert_eq!(render(&s, 320, 240).concat(), input);
++    }
++
++    #[test]
++    fn another_shape_is_cut_at_the_sides_not_squeezed() {
++        assert_eq!(centred((1280, 720), (640, 480)), (160, 0, 960, 720));
++        assert_eq!(centred((640, 480), (1280, 720)), (0, 60, 640, 360));
++        // Left eighth of the picture white, the rest black: outside the 4:3 centre.
++        let s = Stream::default();
++        let mut input = frame(1280, 720, 0, 128, 128);
++        for line in input[..1280 * 720].chunks_mut(1280) {
++            line[..160].fill(255);
++        }
++        s.show_all(&mut input.as_slice(), 1280, 720);
++        assert!(render(&s, 640, 480)[0].iter().all(|&b| b == 0));
++        assert_eq!(render(&s, 1920, 1080)[0][0], 255);
++    }
++}
+diff -ruN a/emulated_camera_mplane/src/main.rs b/emulated_camera_mplane/src/main.rs
+--- a/emulated_camera_mplane/src/main.rs	2026-12-24 22:18:44.077525827 +0000
++++ b/emulated_camera_mplane/src/main.rs	2026-12-24 22:13:37.000000000 +0000
+@@ -14,6 +14,7 @@
+ 
+ //! Emulated multi-planar V4L2 camera for the cuttlefish virtio-media camera HAL.
+ 
++mod mmap;
+ mod userptr;
+ 
+ use std::path::PathBuf;
+@@ -25,6 +26,7 @@
+ use emulated_camera::{Control, ControlSet, FrameSource, LensFacing};
+ use thiserror::Error;
+ 
++use crate::mmap::MmapHandler;
+ use crate::userptr::UserPtrHandler;
+ 
+ /// Name reported to the guest through `VIDIOC_QUERYCAP`.
+@@ -91,6 +93,59 @@
+         .init();
+ }
+ 
++/// Cuttlefish starts this program with `--socket-path` and `--lens-facing` only, so the stream is
++/// described by a file: `<width> <height> <path of the pipe> [mmap|userptr]`. The last word is how
++/// the phone's camera service shares picture memory; `mmap` when it is not given. No file: the
++/// emulated scene, as Google ships it.
++const STREAM_FILE: &str = "/etc/cuttlefish-camera-stream";
++
++#[derive(PartialEq, Debug)]
++struct StreamConfig {
++    width: u32,
++    height: u32,
++    pipe: PathBuf,
++    mmap: bool,
++}
++
++fn parse_stream(text: &str) -> Option<StreamConfig> {
++    let words: Vec<&str> = text.split_whitespace().collect();
++    let (size_and_pipe, memory) = match words.len() {
++        3 => (&words[..], "mmap"),
++        4 => (&words[..3], words[3]),
++        _ => return None,
++    };
++    let size = |w: &str| {
++        let n: u32 = w.parse().ok()?;
++        ((16..=3840).contains(&n) && n % 2 == 0).then_some(n)
++    };
++    let pipe = PathBuf::from(size_and_pipe[2]);
++    if !pipe.is_absolute() || !["mmap", "userptr"].contains(&memory) {
++        return None;
++    }
++    Some(StreamConfig {
++        width: size(size_and_pipe[0])?,
++        height: size(size_and_pipe[1])?,
++        pipe,
++        mmap: memory == "mmap",
++    })
++}
++
++/// Starts reading the stream, if one is configured.
++fn stream() -> Option<StreamConfig> {
++    let text = std::fs::read_to_string(STREAM_FILE).ok()?;
++    let Some(config) = parse_stream(&text) else {
++        log::error!("{STREAM_FILE} is not \"<width> <height> <pipe> [mmap|userptr]\"; showing the emulated scene");
++        return None;
++    };
++    match emulated_camera::pattern::stream::spawn_reader(&config.pipe, config.width, config.height) {
++        Ok(()) => Some(config),
++        Err(e) => {
++            log::error!("stream: no reader thread: {e}");
++            None
++        }
++    }
++}
++
+ fn main() -> Result<()> {
+     let args = CmdLineArgs::parse();
+ 
+@@ -98,12 +153,60 @@
+ 
+     let config = Config::try_from(args)?;
+     let lens_facing = config.lens_facing;
+-    emulated_camera::serve(
+-        &config.socket_path,
+-        CARD_NAME,
+-        FrameSource::EmulatedScene,
+-        move || ControlSet::new(controls(lens_facing)),
+-        |_mapper, guest_mem| UserPtrHandler::new(guest_mem),
+-    )?;
++    let control_set = move || ControlSet::new(controls(lens_facing));
++    let stream = stream();
++    let source = match stream {
++        Some(_) => FrameSource::Stream,
++        None => FrameSource::EmulatedScene,
++    };
++    if stream.is_some_and(|s| s.mmap) {
++        emulated_camera::serve(
++            &config.socket_path,
++            CARD_NAME,
++            source,
++            control_set,
++            |mapper, _guest_mem| MmapHandler::new(mapper),
++        )?;
++    } else {
++        emulated_camera::serve(
++            &config.socket_path,
++            CARD_NAME,
++            source,
++            control_set,
++            |_mapper, guest_mem| UserPtrHandler::new(guest_mem),
++        )?;
++    }
+     Ok(())
+ }
++
++#[cfg(test)]
++mod stream_tests {
++    use super::*;
++
++    #[test]
++    fn stream_file_is_size_absolute_path_and_memory() {
++        let want = |mmap| {
++            Some(StreamConfig {
++                width: 1280,
++                height: 720,
++                pipe: "/run/c/cam".into(),
++                mmap,
++            })
++        };
++        assert_eq!(parse_stream("1280 720 /run/c/cam\n"), want(true));
++        assert_eq!(parse_stream("1280 720 /run/c/cam mmap"), want(true));
++        assert_eq!(parse_stream("1280 720 /run/c/cam userptr"), want(false));
++        for bad in [
++            "",
++            "1280 720",
++            "1281 720 /p",
++            "0 720 /p",
++            "1280 720 rel/p",
++            "x 720 /p",
++            "1280 720 /p dma",
++            "1280 720 /p mmap more",
++        ] {
++            assert_eq!(parse_stream(bad), None, "{bad}");
++        }
++    }
++}
+diff -ruN a/emulated_camera_mplane/src/mmap.rs b/emulated_camera_mplane/src/mmap.rs
+--- a/emulated_camera_mplane/src/mmap.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/emulated_camera_mplane/src/mmap.rs	2026-12-24 22:13:37.000000000 +0000
+@@ -0,0 +1,153 @@
++// Copyright 2026, The Android Open Source Project
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//! `V4L2_MEMORY_MMAP` buffers: device-owned memfds, one per plane, exposed to the guest through
++//! the virtio-media shared memory region.
++
++use std::fs::File;
++use std::io::{Seek, Write};
++use std::os::fd::AsFd;
++
++use emulated_camera::{BufferMemoryHandler, CaptureSink, QbufRequest, QueuedBuffer, Yuv420m};
++use v4l2r::ioctl::{V4l2Buffer, V4l2PlanesWithBackingMut};
++use v4l2r::memory::MemoryType;
++use vhu_media::HostMemoryMapper;
++use virtio_media::ioctl::IoctlResult;
++use virtio_media::memfd::MemFdBuffer;
++use virtio_media::mmap::MmapMappingManager;
++use virtio_media::protocol::VIRTIO_MEDIA_MMAP_FLAG_RW;
++
++/// One plane of an MMAP buffer.
++pub struct Plane {
++    /// Backing memory file descriptor.
++    fd: MemFdBuffer,
++    /// Offset the guest passes to `mmap()` to map this plane.
++    offset: u32,
++}
++
++/// The memfds of a buffer, each rewound before every frame.
++struct MemFdPlanes([File; Yuv420m::NUM_PLANES]);
++
++impl CaptureSink for MemFdPlanes {
++    fn planes(&mut self) -> std::io::Result<[&mut dyn Write; Yuv420m::NUM_PLANES]> {
++        for file in &mut self.0 {
++            file.rewind()?;
++        }
++        let [y, u, v] = &mut self.0;
++        Ok([y, u, v])
++    }
++}
++
++/// [`BufferMemoryHandler`] for `V4L2_MEMORY_MMAP` buffers.
++pub struct MmapHandler {
++    mmap_manager: MmapMappingManager<HostMemoryMapper>,
++}
++
++impl MmapHandler {
++    /// `mapper` exposes the memfds to the guest through the virtio-media shared memory region.
++    pub fn new(mapper: HostMemoryMapper) -> Self {
++        Self {
++            mmap_manager: MmapMappingManager::from(mapper),
++        }
++    }
++}
++
++impl BufferMemoryHandler for MmapHandler {
++    const MEMORY_TYPE: MemoryType = MemoryType::Mmap;
++
++    type Allocation = [Plane; Yuv420m::NUM_PLANES];
++
++    fn alloc(
++        &mut self,
++        v4l2_buffer: &mut V4l2Buffer,
++        plane_sizes: [u32; Yuv420m::NUM_PLANES],
++    ) -> IoctlResult<Self::Allocation> {
++        let mut planes = Vec::with_capacity(Yuv420m::NUM_PLANES);
++        for (i, size) in plane_sizes.into_iter().enumerate() {
++            let fd = MemFdBuffer::new(size as u64).map_err(|e| {
++                log::error!("failed to allocate MMAP buffer plane {}: {:#}", i, e);
++                libc::ENOMEM
++            })?;
++            // `None` lets the manager pick the offset.
++            let offset = self
++                .mmap_manager
++                .register_buffer(/* offset= */ None, size)
++                .map_err(|_| libc::EINVAL)?;
++            planes.push(Plane { fd, offset });
++        }
++        let planes: Self::Allocation = planes
++            .try_into()
++            .unwrap_or_else(|_| unreachable!("exactly {} planes pushed", Yuv420m::NUM_PLANES));
++
++        let V4l2PlanesWithBackingMut::Mmap(v4l2_planes) =
++            v4l2_buffer.planes_with_backing_iter_mut()
++        else {
++            unreachable!("buffer memory type is not MMAP")
++        };
++        for (mut v4l2_plane, plane) in v4l2_planes.zip(&planes) {
++            v4l2_plane.set_mem_offset(plane.offset);
++        }
++
++        Ok(planes)
++    }
++
++    fn free(&mut self, planes: &Self::Allocation) {
++        for plane in planes {
++            self.mmap_manager.unregister_buffer(plane.offset);
++        }
++    }
++
++    fn queue(
++        &mut self,
++        planes: &Self::Allocation,
++        querybuf_response: V4l2Buffer,
++        _qbuf: QbufRequest,
++        _plane_sizes: [u32; Yuv420m::NUM_PLANES],
++    ) -> IoctlResult<QueuedBuffer> {
++        let mut files = Vec::with_capacity(Yuv420m::NUM_PLANES);
++        for plane in planes {
++            files.push(plane.fd.as_file().try_clone().map_err(|_| libc::EIO)?);
++        }
++        let files: [File; Yuv420m::NUM_PLANES] = files
++            .try_into()
++            .unwrap_or_else(|_| unreachable!("exactly {} planes cloned", Yuv420m::NUM_PLANES));
++        Ok(QueuedBuffer {
++            buffer: querybuf_response,
++            sink: Box::new(MemFdPlanes(files)),
++        })
++    }
++
++    fn mmap<'a>(
++        &mut self,
++        allocations: impl Iterator<Item = &'a Self::Allocation>,
++        flags: u32,
++        offset: u32,
++    ) -> IoctlResult<(u64, u64)> {
++        let plane = allocations
++            .flatten()
++            .find(|p| p.offset == offset)
++            .ok_or(libc::EINVAL)?;
++        let rw = (flags & VIRTIO_MEDIA_MMAP_FLAG_RW) != 0;
++        self.mmap_manager
++            .create_mapping(offset, plane.fd.as_file().as_fd(), rw)
++            .map_err(|_| libc::EINVAL)
++    }
++
++    fn munmap(&mut self, guest_addr: u64) -> IoctlResult<()> {
++        self.mmap_manager
++            .remove_mapping(guest_addr)
++            .map(|_| ())
++            .map_err(|_| libc::EINVAL)
++    }
++}

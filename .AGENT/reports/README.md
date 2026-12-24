@@ -44,3 +44,4 @@ here. This is not an activity log: nothing is appended to an existing report.
 
 | Date | Report | Question | Verdict |
 |---|---|---|---|
+| 2026-12-24 | [obs-as-phone-camera](2026-12-24-obs-as-phone-camera.md) | Can OBS be the phone's camera? | Live on the Android emulator; the Cuttlefish feed is checked up to the pipe, no guest booted |

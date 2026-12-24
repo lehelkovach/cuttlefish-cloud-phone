@@ -1,6 +1,6 @@
 #!/bin/bash
 # install-cuttlefish-cloud-phone.sh
-# Install Cuttlefish + RTMP ingest bridge stack on Ubuntu ARM64 (OCI A1).
+# Install the phone stack on an Ubuntu host with /dev/kvm (OCI: VM.Standard.E5.Flex; A1 has no KVM).
 #
 # Stack composition:
 # - nginx-rtmp ingest service
@@ -11,14 +11,18 @@
 #   sudo ./scripts/install-cuttlefish-cloud-phone.sh [OPTIONS]
 #
 # Options:
-#   --instance-name NAME      Cuttlefish instance name (default: cvd-arm64-1)
-#   --webrtc-port PORT        WebRTC signaling port (default: 8443)
+#   --instance-name NAME      Cuttlefish instance name (default: cvd_1)
+#   --webrtc-port PORT        WebRTC signaling port (default: 1443)
 #   --rtmp-url URL            RTMP input URL (default: rtmp://127.0.0.1/live/cam)
 #   --front-sink URI          Front sink URI
 #   --back-sink URI           Back sink URI
 #   --mic-sink URI            Mic sink URI
 #   --bridge-mode MODE        clean (pixel copy, default) | encode (legacy libx264/mpegts)
-#   --skip-tools-check        Do not fail if launch_cvd/cvd are missing
+#   --camera-feed back|front  Show the stream as this camera of the phone; replaces the bridge
+#   --setup-host              First run setup-cuttlefish-host.sh (packages, camera program, phone image)
+#   --camera-program FILE     With --setup-host: a camera program built earlier with camera/build.sh
+#   --user NAME               The Linux user the phone runs as (default: ubuntu)
+#   --skip-tools-check        Do not fail if cvd is missing
 #   --help                    Show help
 
 set -euo pipefail
@@ -26,14 +30,18 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-INSTANCE_NAME="cvd-arm64-1"
-WEBRTC_PORT="8443"
+INSTANCE_NAME="cvd_1"
+WEBRTC_PORT="1443"
 RTMP_URL="rtmp://127.0.0.1/live/cam"
 FRONT_SINK_URI="udp://127.0.0.1:23000?pkt_size=1316"
 BACK_SINK_URI="udp://127.0.0.1:23001?pkt_size=1316"
 MIC_SINK_URI="udp://127.0.0.1:23010?pkt_size=1316"
 BRIDGE_MODE="clean"
 SKIP_TOOLS_CHECK="false"
+CAMERA_FEED=""
+SETUP_HOST="false"
+CAMERA_PROGRAM=""
+CF_USER="ubuntu"
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -51,14 +59,18 @@ Usage:
   sudo ./scripts/install-cuttlefish-cloud-phone.sh [OPTIONS]
 
 Options:
-  --instance-name NAME      Cuttlefish instance name (default: cvd-arm64-1)
-  --webrtc-port PORT        WebRTC signaling port (default: 8443)
+  --instance-name NAME      Cuttlefish instance name (default: cvd_1)
+  --webrtc-port PORT        WebRTC signaling port (default: 1443)
   --rtmp-url URL            RTMP input URL (default: rtmp://127.0.0.1/live/cam)
   --front-sink URI          Front sink URI
   --back-sink URI           Back sink URI
   --mic-sink URI            Mic sink URI
   --bridge-mode MODE        clean (pixel copy, default) | encode (legacy libx264/mpegts)
-  --skip-tools-check        Do not fail if launch_cvd/cvd are missing
+  --camera-feed back|front  Show the stream as this camera of the phone; replaces the bridge
+  --setup-host              First run setup-cuttlefish-host.sh (packages, camera program, phone image)
+  --camera-program FILE     With --setup-host: a camera program built earlier with camera/build.sh
+  --user NAME               The Linux user the phone runs as (default: ubuntu)
+  --skip-tools-check        Do not fail if cvd is missing
   --help                    Show help
 EOF
 }
@@ -72,11 +84,20 @@ while [[ $# -gt 0 ]]; do
         --back-sink) BACK_SINK_URI="${2:-$BACK_SINK_URI}"; shift 2 ;;
         --mic-sink) MIC_SINK_URI="${2:-$MIC_SINK_URI}"; shift 2 ;;
         --bridge-mode) BRIDGE_MODE="${2:-$BRIDGE_MODE}"; shift 2 ;;
+        --camera-feed) CAMERA_FEED="${2:-}"; shift 2 ;;
+        --setup-host) SETUP_HOST="true"; shift ;;
+        --camera-program) CAMERA_PROGRAM="${2:-}"; shift 2 ;;
+        --user) CF_USER="${2:-}"; shift 2 ;;
         --skip-tools-check) SKIP_TOOLS_CHECK="true"; shift ;;
         --help|-h) usage; exit 0 ;;
         *) log_error "Unknown option: $1"; usage; exit 1 ;;
     esac
 done
+
+if [[ -n "$CAMERA_FEED" && "$CAMERA_FEED" != "back" && "$CAMERA_FEED" != "front" ]]; then
+    log_error "--camera-feed must be back or front"
+    exit 1
+fi
 
 if [[ $EUID -ne 0 ]]; then
     log_error "Run as root (sudo)."
@@ -84,8 +105,8 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 ARCH="$(uname -m)"
-if [[ "$ARCH" != "aarch64" && "$ARCH" != "arm64" ]]; then
-    log_warn "Detected architecture '$ARCH' (expected ARM64)."
+if [[ "$ARCH" != "aarch64" && "$ARCH" != "arm64" && "$ARCH" != "x86_64" ]]; then
+    log_warn "Detected architecture '$ARCH' (expected x86_64 or ARM64)."
 fi
 
 CPU_COUNT="$(nproc --all || echo 0)"
@@ -93,6 +114,11 @@ MEM_GB="$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo 2>/dev/null
 if [[ "$CPU_COUNT" -lt 4 ]] || [[ "$MEM_GB" -lt 24 ]]; then
     log_warn "Host resources are below recommended Cuttlefish baseline (4 OCPU / 24GB)."
     log_warn "Detected: ${CPU_COUNT} OCPU, ${MEM_GB}GB RAM"
+fi
+
+if [[ "$SETUP_HOST" == "true" ]]; then
+    log_info "[0/8] Preparing the host for Cuttlefish..."
+    bash "$SCRIPT_DIR/setup-cuttlefish-host.sh" --user "$CF_USER" ${CAMERA_PROGRAM:+--camera-program "$CAMERA_PROGRAM"}
 fi
 
 log_info "[1/8] Installing baseline packages..."
@@ -120,6 +146,8 @@ sysctl -q -p /etc/sysctl.d/90-cloud-phone-rtmp-bridge.conf || true
 log_info "[3/8] Installing scripts to /opt/cloud-phone-scripts..."
 mkdir -p /opt/cloud-phone-scripts
 cp "$PROJECT_ROOT/scripts/"*.sh /opt/cloud-phone-scripts/
+mkdir -p /opt/cloud-phone-scripts/lib
+cp "$PROJECT_ROOT/scripts/lib/"*.sh /opt/cloud-phone-scripts/lib/
 chmod +x /opt/cloud-phone-scripts/*.sh
 
 log_info "[4/8] Installing Control API..."
@@ -129,6 +157,7 @@ cp "$PROJECT_ROOT/api/cloudphone_logging.py" /opt/cloud-phone-api/
 cp "$PROJECT_ROOT/api/ui_control.py" /opt/cloud-phone-api/
 cp "$PROJECT_ROOT/api/viewport.py" /opt/cloud-phone-api/
 cp "$PROJECT_ROOT/api/app_install.py" /opt/cloud-phone-api/
+cp "$PROJECT_ROOT/api/ingest.py" /opt/cloud-phone-api/
 cp "$PROJECT_ROOT/api/requirements.txt" /opt/cloud-phone-api/
 mkdir -p /opt/cloud-phone/config/device-profiles
 cp "$PROJECT_ROOT/config/device-profiles/"*.prop /opt/cloud-phone/config/device-profiles/
@@ -140,6 +169,7 @@ log_info "[5/8] Installing Cuttlefish systemd units..."
 cp "$PROJECT_ROOT/systemd/nginx-rtmp.service" /etc/systemd/system/
 cp "$PROJECT_ROOT/systemd/cuttlefish-launch.service" /etc/systemd/system/
 cp "$PROJECT_ROOT/systemd/cuttlefish-rtmp-bridge.service" /etc/systemd/system/
+cp "$PROJECT_ROOT/systemd/cuttlefish-camera-feed.service" /etc/systemd/system/
 cp "$PROJECT_ROOT/systemd/cuttlefish-cloud-phone.target" /etc/systemd/system/
 cp "$PROJECT_ROOT/systemd/control-api.service" /etc/systemd/system/
 
@@ -147,10 +177,25 @@ cp "$PROJECT_ROOT/systemd/control-api.service" /etc/systemd/system/
 # Control API refuses to listen beyond loopback without it.
 bash "$PROJECT_ROOT/scripts/ensure-api-token.sh" --env-file /etc/cloud-phone/control-api.env
 
+CF_MEDIA=""
+if [[ -n "$CAMERA_FEED" ]]; then
+    feed=(bash "$PROJECT_ROOT/scripts/cuttlefish-camera-feed.sh" --facing "$CAMERA_FEED")
+    CF_MEDIA="$("${feed[@]}" --print-media-flag)"
+    "${feed[@]}" --print-stream-line > /etc/cuttlefish-camera-stream
+    chmod 644 /etc/cuttlefish-camera-stream
+else
+    rm -f /etc/cuttlefish-camera-stream
+fi
+
 mkdir -p /etc/default
 cat > /etc/default/cuttlefish-cloud-phone <<EOF
+CF_USER="$CF_USER"
+ADB_CONNECT="127.0.0.1:6520"
 CF_INSTANCE_NAME="$INSTANCE_NAME"
 CF_WEBRTC_PORT="$WEBRTC_PORT"
+# The camera that shows the stream (cuttlefish-camera-feed.service); empty CF_MEDIA = none
+CF_CAMERA_FACING="${CAMERA_FEED:-back}"
+CF_MEDIA="$CF_MEDIA"
 RTMP_URL="$RTMP_URL"
 FRONT_SINK_URI="$FRONT_SINK_URI"
 BACK_SINK_URI="$BACK_SINK_URI"
@@ -167,7 +212,14 @@ log_info "[6/8] Reloading and enabling services..."
 systemctl daemon-reload
 systemctl enable nginx-rtmp.service
 systemctl enable cuttlefish-launch.service
-systemctl enable cuttlefish-rtmp-bridge.service
+if [[ -n "$CAMERA_FEED" ]]; then
+    # One reader of the stream: the feed takes the bridge's place.
+    systemctl disable cuttlefish-rtmp-bridge.service 2>/dev/null || true
+    systemctl enable cuttlefish-camera-feed.service
+else
+    systemctl disable cuttlefish-camera-feed.service 2>/dev/null || true
+    systemctl enable cuttlefish-rtmp-bridge.service
+fi
 systemctl enable control-api.service
 systemctl enable cuttlefish-cloud-phone.target
 
@@ -177,11 +229,11 @@ if [[ ! -e /dev/kvm ]]; then
     exit 1
 fi
 
-if ! command -v launch_cvd >/dev/null 2>&1 || ! command -v cvd >/dev/null 2>&1; then
+if ! command -v cvd >/dev/null 2>&1; then
     if [[ "$SKIP_TOOLS_CHECK" == "true" ]]; then
-        log_warn "launch_cvd/cvd not found (skipped by flag)."
+        log_warn "cvd not found (skipped by flag)."
     else
-        log_error "launch_cvd/cvd not found. Install Cuttlefish host tools first, then rerun."
+        log_error "cvd not found. Rerun with --setup-host, or install Cuttlefish host tools first."
         exit 2
     fi
 else

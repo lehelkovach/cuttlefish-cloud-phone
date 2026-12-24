@@ -33,12 +33,14 @@ try:
     import ui_control
     import viewport
     import app_install
+    import ingest
 except ImportError:
     from api.cloudphone_logging import configure as _configure_logging
     from api.cloudphone_logging import recent_logs, redact, truncate, verbose_enabled
     from api import ui_control
     from api import viewport
     from api import app_install
+    from api import ingest
 
 app = Flask(__name__)
 
@@ -49,6 +51,7 @@ adb_logger = logger.bind("ADB")
 cmd_logger = logger.bind("CMD")
 apm_logger = logger.bind("APM")
 vnc_logger = logger.bind("VNC")
+ffm_logger = logger.bind("FFM")
 
 # Configuration
 ADB_CONNECT = os.environ.get("ADB_CONNECT", "127.0.0.1:5555")
@@ -1589,6 +1592,45 @@ def vnc_attach():
 def vnc_detach():
     clients = viewport.detach(vnc_logger)
     return jsonify({"success": True, "clients": clients})
+
+
+@app.route("/ingest", methods=["GET"])
+@require_auth
+def ingest_status():
+    """Is a stream arriving for the phone's camera?"""
+    state = ingest.status()
+    if state is None:
+        ffm_logger.error("nginx-rtmp's status page did not answer; check nginx-rtmp.service")
+        return jsonify({"success": False, "error": "the stream receiver did not answer"}), 503
+    return jsonify({"success": True, **state, "facing": os.environ.get("CF_CAMERA_FACING", "back")})
+
+
+@app.route("/ingest/key", methods=["POST"])
+@require_auth
+def ingest_key():
+    """Set who may publish: a new key, or null for nobody. The key is never logged or returned."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "stream_key" not in data:
+        return jsonify({"success": False, "error": "stream_key required (a key, or null)"}), 400
+    try:
+        ingest.set_key(data["stream_key"])
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    ffm_logger.info("stream key %s", "replaced" if data["stream_key"] else "removed")
+    return jsonify({"success": True})
+
+
+@app.route("/ingest/publish", methods=["POST"])
+def ingest_publish():
+    """nginx-rtmp's on_publish hook, from this machine only (nginx cannot send our bearer token)."""
+    name = ingest.may_publish(request.form.get("name", "")) if request.remote_addr in ("127.0.0.1", "::1") else None
+    if name is None:
+        ffm_logger.warning("a publisher was refused: wrong stream key")
+        return "", 403
+    ffm_logger.info("a publisher was accepted")
+    if request.form.get("name") == name:
+        return "", 200
+    return "", 302, {"Location": name}
 
 
 @app.route("/logs", methods=["GET"])

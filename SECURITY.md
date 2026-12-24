@@ -8,10 +8,10 @@ and, in some cases, into the host.
 
 | Port | Service | Default exposure | Authentication |
 |---|---|---|---|
-| 8080 | Control API | `127.0.0.1` when run with `api-run`; **`0.0.0.0` under the systemd units** | None unless `API_TOKEN` is set. The installers do not set it. |
-| 5555 | Cuttlefish ADB (`adb connect` target of the Control API) | Host only unless you forward it | None. ADB has no authentication. |
-| 1935 | RTMP ingest (Cuttlefish) | All interfaces | None. `allow publish all` in `config/nginx-rtmp.conf`. |
-| 8443, 15550-15599 | Cuttlefish WebRTC and control | As configured by `launch_cvd` | See Cuttlefish documentation |
+| 8080 | Control API | `127.0.0.1` when run with `api-run`; **`0.0.0.0` under the systemd units**, which `cuttlefish-firewall.sh` limits to private networks (`CF_API_FROM`) | `API_TOKEN`. The installer writes a random one; without one the API refuses to listen beyond loopback. |
+| 6520 | Cuttlefish ADB (`adb connect` target of the Control API) | Closed by the host's firewall | None. ADB has no authentication. |
+| 1935 | RTMP ingest (Cuttlefish) | All interfaces | The stream key (`POST /ingest/key`); `cam` until one is set. RTMP is not encrypted. |
+| 1443, 1080 | Cuttlefish's web page of the screen | Closed by the host's firewall | None |
 | 127.0.0.1:8081 | nginx status and health | Loopback only | None |
 
 ### What an unauthenticated Control API allows
@@ -41,10 +41,10 @@ security notes are there.
 ### Golden images
 
 `prepare-golden-image.sh` stops services and clears logs, caches, cloud-init
-state and shell history. It does **not** wipe the guest's `/data`. A
-Google account signed in on the source phone, app data and cookies are copied
-into every instance launched from the image. So is
-`/etc/cloud-phone/control-api.env`, including `API_TOKEN`.
+state and shell history. With `--platform cuttlefish` it also erases the phone, its
+stream key and `API_TOKEN`. With `redroid` it does **not** wipe the guest's `/data`: a
+Google account, app data and cookies are copied into every instance launched from the
+image, and so is `/etc/cloud-phone/control-api.env`.
 
 ## Recommended setup
 
@@ -52,8 +52,8 @@ into every instance launched from the image. So is
    `python3 -c 'import secrets; print(secrets.token_hex(32))'`.
 2. If an orchestrator drives the phone, give it the phone's `API_TOKEN`
    (oslo-orchestrator calls it `ORCH_CONTROL_API_TOKEN`).
-3. In the OCI security list (or NSG) and any host firewall, allow 22, 8080,
-   8080, 1935 and 8443 only from addresses you trust. Keep ADB off the
+3. In the OCI security list (or NSG) and any host firewall, allow 22, 8080
+   and 1935 only from addresses you trust. Keep ADB off the
    public interface and use `adb` over an SSH tunnel.
 5. Sign out of accounts and clear app data on a source phone before capturing
    a golden image, unless every instance is meant to share that account.

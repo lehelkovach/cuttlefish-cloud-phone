@@ -71,25 +71,30 @@ The instance does not expose hardware virtualisation, and Cuttlefish cannot
 run on it. Check with `test -e /dev/kvm`. Use a shape or host that provides
 KVM.
 
-### `launch_cvd/cvd not found`
+### `cvd not found`
 
-This repo does not install the Cuttlefish host tools. Install them, then rerun
-the installer, or pass `--skip-tools-check` to install the rest first. See
-[cuttlefish-ingest.md](cuttlefish-ingest.md#what-you-must-supply).
+Run the installer with `--setup-host`. See
+[cuttlefish-ingest.md](cuttlefish-ingest.md#the-host).
+
+### `VIRTUAL_DEVICE_BOOT_FAILED`
+
+`unshare(CLONE_NEWNS) failed: Operation not permitted` in the newest
+`launcher.log` under `/var/tmp/cvd` is the missing AppArmor profile:
+`sudo ./scripts/setup-cuttlefish-host.sh --no-camera --no-image` puts it there.
 
 ### ADB to the Cuttlefish guest does not connect
 
-- `cvd fleet` should list your instance (default `cvd-arm64-1`).
-- Connect to the serial it reports: `adb connect <serial>`.
-- Read the launch log: `/tmp/<instance-name>-launch.log`.
-- `control-api.service` uses `ADB_CONNECT=127.0.0.1:5555`. If the guest's
-  serial differs, override it with `sudo systemctl edit control-api.service`.
+- `sudo CF_USER=ubuntu /opt/cloud-phone-scripts/cuttlefish-phone.sh status` says `none`,
+  `stopped`, `booting` or `up`.
+- `sudo journalctl -u cuttlefish-launch.service`, then the newest `launcher.log`
+  under `/var/tmp/cvd`.
+- The first phone's address is `127.0.0.1:6520`, set as `ADB_CONNECT` in
+  `/etc/default/cuttlefish-cloud-phone`.
 
 ### `dumpsys media.camera` reports no cameras
 
-The runtime check only looks for camera devices. Feeding the bridge output
-into the guest's cameras needs injector commands you provide
-([cuttlefish-ingest.md](cuttlefish-ingest.md#the-bridge)).
+Install with `--setup-host --camera-feed back`
+([cuttlefish-ingest.md](cuttlefish-ingest.md#the-phones-camera)).
 
 ### OBS cannot connect
 

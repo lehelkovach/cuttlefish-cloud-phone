@@ -37,6 +37,13 @@ Always needs the owner's own words (quoted, never inferred from an ambiguous rep
 If unsure, treat an action as the second kind. Record a standing permission here with
 its date.
 
+- 2026-12-24: "Oslo can requisition a container in a OCI to host, through the
+  orchestrator, a cuttlefish cloud phone, and ... the orchestrator will manage, what's
+  idle, being used". Only this: the orchestrator creates, starts and stops its own camera
+  hosts, within its caps.
+- 2026-12-24, "Yes to all" to: rent an Oracle machine for a few hours (about $1) to start
+  a real phone and test the OBS camera. One time, not standing.
+
 ## Definition of done
 
 1. A failing test first, then the change, then that test passing.

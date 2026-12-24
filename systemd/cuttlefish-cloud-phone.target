@@ -5,7 +5,7 @@ After=network-online.target
 Wants=network-online.target
 Wants=nginx-rtmp.service
 Wants=cuttlefish-launch.service
-Wants=cuttlefish-rtmp-bridge.service
+# cuttlefish-rtmp-bridge or cuttlefish-camera-feed: whichever the installer enabled (WantedBy=).
 Wants=control-api.service
 
 [Install]
