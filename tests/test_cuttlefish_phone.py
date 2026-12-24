@@ -66,8 +66,10 @@ class Phone(unittest.TestCase):
 
     def test_a_stopped_phone_is_started_and_never_made_anew(self):
         (self.t / "phone").touch()
-        self.assertEqual(self.run_phone("start").returncode, 0)
-        self.assertIn("cvd start", self.calls())
+        self.assertEqual(self.run_phone("start", CF_MEDIA="v4l2_emulated_camera_mplane:lens_facing=BACK").returncode, 0)
+        # A bare `cvd start` uses Cuttlefish's defaults: the phone came back without its camera.
+        self.assertIn("cvd start --cpus=6 --memory_mb=8192 --gpu_mode=guest_swiftshader --report_anonymous_usage_stats=n "
+                      "--media=v4l2_emulated_camera_mplane:lens_facing=BACK", self.calls())
         self.assertFalse([c for c in self.calls() if "create" in c or "reset" in c or "input tap" in c])
 
     def test_every_start_ends_past_the_lock_screen(self):
@@ -84,7 +86,8 @@ class Phone(unittest.TestCase):
         (self.t / "phone").touch()
         (self.t / "start-fails").write_text("once\n")
         self.assertEqual(self.run_phone("start").returncode, 0)
-        self.assertEqual([c for c in self.calls() if c in ("cvd start", "cvd stop")], ["cvd start", "cvd stop", "cvd start"])
+        self.assertEqual([c.split(" --")[0] for c in self.calls() if c.startswith(("cvd start", "cvd stop"))],
+                         ["cvd start", "cvd stop", "cvd start"])
 
     def test_a_phone_that_does_not_start_keeps_its_data(self):
         (self.t / "phone").touch()

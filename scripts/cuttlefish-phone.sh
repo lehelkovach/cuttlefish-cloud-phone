@@ -34,9 +34,11 @@ say() { echo "[cuttlefish-phone] $*"; }
 die() { echo "[cuttlefish-phone] ERROR: $*" >&2; exit 1; }
 [[ "$CF_CPUS" =~ ^[0-9]+$ && "$CF_MEMORY_MB" =~ ^[0-9]+$ ]] || die "CF_CPUS and CF_MEMORY_MB must be whole numbers"
 
-CREATE=(cvd create "--product_path=$CF_DIR" "--host_path=$CF_DIR" "--cpus=$CF_CPUS" "--memory_mb=$CF_MEMORY_MB"
-        --gpu_mode=guest_swiftshader --report_anonymous_usage_stats=n)
-[[ -n "$CF_MEDIA" ]] && CREATE+=("--media=$CF_MEDIA")
+# Cuttlefish does not remember these: a bare 'cvd start' brings the phone back without its camera.
+FLAGS=("--cpus=$CF_CPUS" "--memory_mb=$CF_MEMORY_MB" --gpu_mode=guest_swiftshader --report_anonymous_usage_stats=n)
+[[ -n "$CF_MEDIA" ]] && FLAGS+=("--media=$CF_MEDIA")
+CREATE=(cvd create "--product_path=$CF_DIR" "--host_path=$CF_DIR" "${FLAGS[@]}")
+START=(cvd start "${FLAGS[@]}")
 
 as_user() {
     if [[ "$(id -un)" == "$CF_USER" ]]; then (cd ~ && "$@"); else (cd / && sudo -n -H -u "$CF_USER" "$@"); fi
@@ -98,7 +100,7 @@ case "${1:-}" in
         if exists; then
             say "starting the phone"
             # After a power cut Cuttlefish still lists it as running: stop, then start.
-            as_user cvd start || { as_user cvd stop || true; as_user cvd start; } \
+            as_user "${START[@]}" || { as_user cvd stop || true; as_user "${START[@]}"; } \
                 || die "the phone does not start. Its data is kept; 'erase' deletes it and the next start makes a new phone"
             wait_up || die "started, but Android was not up after $BOOT_SECONDS s"
             unlock
