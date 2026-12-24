@@ -49,6 +49,8 @@ else
     # The image carries no phone: each host makes its own at its first start.
     bash /opt/cloud-phone-scripts/cuttlefish-phone.sh erase
     rm -f /etc/cloud-phone/ingest-key /etc/cloud-phone/ingest-key.*
+    # Nor a token: each host is given its own (cloud-init), or its Control API does not start.
+    rm -f /etc/cloud-phone/control-api.env
     rm -rf /tmp/cuttlefish-* /tmp/cvd* /tmp/cf-* 2>/dev/null || true
 fi
 

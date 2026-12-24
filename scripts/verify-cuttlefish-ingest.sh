@@ -14,8 +14,8 @@
 #   --vm HOST                   Run remotely via SSH
 #   --ssh-user USER             SSH user (default: ubuntu)
 #   --ssh-key PATH              SSH key (default: ~/.ssh/android_arm_cloud_phone_oci)
-#   --instance-name NAME        CVD instance name (default: cvd-arm64-1)
-#   --webrtc-port PORT          WebRTC signaling port (default: 8443)
+#   --instance-name NAME        CVD instance name (default: cvd_1)
+#   --webrtc-port PORT          WebRTC signaling port (default: 1443)
 #   --duration SEC              Stream test duration (default: 20)
 #   --keep-artifacts            Keep test artifacts
 #   --help                      Show help
@@ -28,8 +28,8 @@ VM_HOST=""
 RUN_MODE="local"
 SSH_USER="ubuntu"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/android_arm_cloud_phone_oci}"
-INSTANCE_NAME="cvd-arm64-1"
-WEBRTC_PORT="8443"
+INSTANCE_NAME="cvd_1"
+WEBRTC_PORT="1443"
 DURATION="20"
 KEEP_ARTIFACTS="false"
 
@@ -43,8 +43,8 @@ Options:
   --vm HOST                   Run remotely via SSH
   --ssh-user USER             SSH user (default: ubuntu)
   --ssh-key PATH              SSH key (default: ~/.ssh/android_arm_cloud_phone_oci)
-  --instance-name NAME        CVD instance name (default: cvd-arm64-1)
-  --webrtc-port PORT          WebRTC signaling port (default: 8443)
+  --instance-name NAME        CVD instance name (default: cvd_1)
+  --webrtc-port PORT          WebRTC signaling port (default: 1443)
   --duration SEC              Stream test duration (default: 20)
   --keep-artifacts            Keep test artifacts
   --help                      Show help

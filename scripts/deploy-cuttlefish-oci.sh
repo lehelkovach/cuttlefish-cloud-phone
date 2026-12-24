@@ -1,6 +1,7 @@
 #!/bin/bash
 # deploy-cuttlefish-oci.sh
-# Create or reuse an OCI ARM64 instance and install Cuttlefish+RTMP bridge stack.
+# Create or reuse an OCI x86 instance (Cuttlefish needs KVM, which A1 does not have) and
+# install the phone on it, with the stream as its camera.
 #
 # Usage:
 #   ./scripts/deploy-cuttlefish-oci.sh [OPTIONS]
@@ -10,16 +11,17 @@
 #   --to-instance IP         Reuse existing instance IP (skip create)
 #   --image-id OCID          Launch from specific image (recommended for golden)
 #   --ocpus N                OCPUs for new instance (default: 4)
-#   --memory N               Memory GB for new instance (default: 24)
+#   --memory N               Memory GB for new instance (default: 32)
 #   --ssh-key-file FILE      SSH public key file (default: ~/.ssh/android_arm_cloud_phone_oci.pub)
 #   --ssh-user USER          SSH username (default: ubuntu)
-#   --instance-name NAME     Cuttlefish instance name (default: cvd-arm64-1)
-#   --webrtc-port PORT       WebRTC signaling port (default: 8443)
+#   --instance-name NAME     Cuttlefish instance name (default: cvd_1)
+#   --webrtc-port PORT       WebRTC signaling port (default: 1443)
 #   --rtmp-url URL           RTMP ingest URL (default: rtmp://127.0.0.1/live/cam)
 #   --front-sink URI         Front sink URI
 #   --back-sink URI          Back sink URI
 #   --mic-sink URI           Mic sink URI
-#   --skip-tools-check       Skip launch_cvd/cvd presence check in installer
+#   --camera-feed FACING     back (default), front, or none for the bridge and its sinks
+#   --skip-tools-check       Do not set up the host tools and the phone image
 #   --dry-run                Print actions only
 #   --help                   Show help
 
@@ -32,16 +34,18 @@ INSTANCE_NAME="cuttlefish-phone-$(date +%Y%m%d-%H%M%S)"
 TARGET_IP=""
 IMAGE_ID=""
 OCPUS="4"
-MEMORY_GB="24"
+MEMORY_GB="32"
 SSH_KEY_FILE="${SSH_KEY_FILE:-$HOME/.ssh/android_arm_cloud_phone_oci.pub}"
 SSH_USER="ubuntu"
-CF_INSTANCE_NAME="cvd-arm64-1"
-WEBRTC_PORT="8443"
+CF_INSTANCE_NAME="cvd_1"
+WEBRTC_PORT="1443"
 RTMP_URL="rtmp://127.0.0.1/live/cam"
 FRONT_SINK_URI="udp://127.0.0.1:23000?pkt_size=1316"
 BACK_SINK_URI="udp://127.0.0.1:23001?pkt_size=1316"
 MIC_SINK_URI="udp://127.0.0.1:23010?pkt_size=1316"
 SKIP_TOOLS_CHECK="false"
+CAMERA_FEED="back"
+SHAPE="VM.Standard.E5.Flex"
 DRY_RUN="false"
 
 COMPARTMENT_ID="${COMPARTMENT_ID:-}"
@@ -73,16 +77,17 @@ Options:
   --to-instance IP         Reuse existing instance IP (skip create)
   --image-id OCID          Launch from specific image (recommended for golden)
   --ocpus N                OCPUs for new instance (default: 4)
-  --memory N               Memory GB for new instance (default: 24)
+  --memory N               Memory GB for new instance (default: 32)
   --ssh-key-file FILE      SSH public key file (default: ~/.ssh/android_arm_cloud_phone_oci.pub)
   --ssh-user USER          SSH username (default: ubuntu)
-  --instance-name NAME     Cuttlefish instance name (default: cvd-arm64-1)
-  --webrtc-port PORT       WebRTC signaling port (default: 8443)
+  --instance-name NAME     Cuttlefish instance name (default: cvd_1)
+  --webrtc-port PORT       WebRTC signaling port (default: 1443)
   --rtmp-url URL           RTMP ingest URL
   --front-sink URI         Front sink URI
   --back-sink URI          Back sink URI
   --mic-sink URI           Mic sink URI
-  --skip-tools-check       Skip launch_cvd/cvd check
+  --camera-feed FACING     back (default), front, or none for the bridge and its sinks
+  --skip-tools-check       Do not set up the host tools and the phone image
   --dry-run                Print actions only
   --help                   Show help
 EOF
@@ -103,12 +108,15 @@ while [[ $# -gt 0 ]]; do
         --front-sink) FRONT_SINK_URI="${2:-$FRONT_SINK_URI}"; shift 2 ;;
         --back-sink) BACK_SINK_URI="${2:-$BACK_SINK_URI}"; shift 2 ;;
         --mic-sink) MIC_SINK_URI="${2:-$MIC_SINK_URI}"; shift 2 ;;
+        --camera-feed) CAMERA_FEED="${2:-}"; shift 2 ;;
         --skip-tools-check) SKIP_TOOLS_CHECK="true"; shift ;;
         --dry-run) DRY_RUN="true"; shift ;;
         --help|-h) usage; exit 0 ;;
         *) log_error "Unknown option: $1"; usage; exit 1 ;;
     esac
 done
+
+[[ "$CAMERA_FEED" =~ ^(back|front|none)$ ]] || { log_error "--camera-feed is back, front or none"; exit 1; }
 
 if [[ "$OCPUS" -lt 4 ]] || [[ "$MEMORY_GB" -lt 24 ]]; then
     log_warn "Cuttlefish recommended baseline is 4 OCPU / 24GB."
@@ -119,10 +127,11 @@ if [[ "$DRY_RUN" == "true" ]]; then
     echo "Dry run configuration:"
     echo "  target_ip: ${TARGET_IP:-<new-instance>}"
     echo "  instance_name: $INSTANCE_NAME"
-    echo "  shape: VM.Standard.A1.Flex ${OCPUS} OCPU ${MEMORY_GB}GB"
-    echo "  image_id: ${IMAGE_ID:-<auto ubuntu arm64>}"
+    echo "  shape: $SHAPE ${OCPUS} OCPU ${MEMORY_GB}GB"
+    echo "  image_id: ${IMAGE_ID:-<auto ubuntu 24.04 x86>}"
     echo "  cuttlefish_instance: $CF_INSTANCE_NAME"
     echo "  webrtc_port: $WEBRTC_PORT"
+    echo "  camera_feed: $CAMERA_FEED"
     exit 0
 fi
 
@@ -141,21 +150,13 @@ if [[ -z "$TARGET_IP" ]]; then
     fi
 
     if [[ -z "$IMAGE_ID" ]]; then
-        log_info "Selecting Ubuntu ARM64 image (24.04 then 22.04)..."
+        log_info "Selecting the Ubuntu 24.04 image..."
         IMAGE_ID=$(oci compute image list "${OCI_AUTH_ARGS[@]}" \
             --compartment-id "$COMPARTMENT_ID" \
             --operating-system "Canonical Ubuntu" \
             --operating-system-version "24.04" \
-            --shape "VM.Standard.A1.Flex" \
+            --shape "$SHAPE" \
             --query 'data[0].id' --raw-output 2>/dev/null || true)
-        if [[ -z "$IMAGE_ID" || "$IMAGE_ID" == "null" ]]; then
-            IMAGE_ID=$(oci compute image list "${OCI_AUTH_ARGS[@]}" \
-                --compartment-id "$COMPARTMENT_ID" \
-                --operating-system "Canonical Ubuntu" \
-                --operating-system-version "22.04" \
-                --shape "VM.Standard.A1.Flex" \
-                --query 'data[0].id' --raw-output 2>/dev/null || true)
-        fi
     fi
 
     if [[ -z "$IMAGE_ID" || "$IMAGE_ID" == "null" ]]; then
@@ -167,7 +168,8 @@ if [[ -z "$TARGET_IP" ]]; then
     INSTANCE_OCID=$(oci compute instance launch "${OCI_AUTH_ARGS[@]}" \
         --compartment-id "$COMPARTMENT_ID" \
         --availability-domain "$AVAILABILITY_DOMAIN" \
-        --shape "VM.Standard.A1.Flex" \
+        --shape "$SHAPE" \
+        --boot-volume-size-in-gbs 100 \
         --shape-config "{\"ocpus\":$OCPUS,\"memoryInGBs\":$MEMORY_GB}" \
         --image-id "$IMAGE_ID" \
         --subnet-id "$SUBNET_ID" \
@@ -214,8 +216,13 @@ rm -f "$TARBALL"
 log_info "Installing stack on remote host..."
 REMOTE_INSTALL_CMD="sudo /tmp/cuttlefish-cloud-phone/scripts/install-cuttlefish-cloud-phone.sh --instance-name \"$CF_INSTANCE_NAME\" --webrtc-port \"$WEBRTC_PORT\" --rtmp-url \"$RTMP_URL\" --front-sink \"$FRONT_SINK_URI\" --back-sink \"$BACK_SINK_URI\""
 REMOTE_INSTALL_CMD="$REMOTE_INSTALL_CMD --mic-sink \"$MIC_SINK_URI\""
+if [[ "$CAMERA_FEED" != "none" ]]; then
+    REMOTE_INSTALL_CMD="$REMOTE_INSTALL_CMD --camera-feed $CAMERA_FEED"
+fi
 if [[ "$SKIP_TOOLS_CHECK" == "true" ]]; then
     REMOTE_INSTALL_CMD="$REMOTE_INSTALL_CMD --skip-tools-check"
+else
+    REMOTE_INSTALL_CMD="$REMOTE_INSTALL_CMD --setup-host"
 fi
 "${SSH_CMD[@]}" bash -lc "set -euo pipefail; rm -rf /tmp/cuttlefish-cloud-phone && mkdir -p /tmp/cuttlefish-cloud-phone && tar xzf /tmp/cuttlefish-cloud-phone.tar.gz -C /tmp/cuttlefish-cloud-phone; $REMOTE_INSTALL_CMD"
 
@@ -227,9 +234,9 @@ echo -e "${BLUE}==========================================${NC}"
 echo -e "${BLUE}Cuttlefish OCI deployment complete${NC}"
 echo -e "${BLUE}==========================================${NC}"
 echo "Host IP: $TARGET_IP"
-echo "WebRTC:  https://$TARGET_IP:$WEBRTC_PORT"
+echo "Screen:  ssh -L $WEBRTC_PORT:localhost:$WEBRTC_PORT ..., then https://localhost:$WEBRTC_PORT (the port is closed from outside)"
 echo "RTMP In: rtmp://$TARGET_IP/live/cam (stream key: cam)"
 echo ""
 echo "Next checks:"
 echo "  ssh -i $SSH_KEY_PRIVATE ${SSH_USER}@$TARGET_IP 'sudo systemctl status cuttlefish-cloud-phone.target'"
-echo "  ssh -i $SSH_KEY_PRIVATE ${SSH_USER}@$TARGET_IP 'sudo journalctl -u cuttlefish-rtmp-bridge.service -n 100 --no-pager'"
+echo "  ssh -i $SSH_KEY_PRIVATE ${SSH_USER}@$TARGET_IP 'sudo journalctl -u cuttlefish-launch.service -u cuttlefish-camera-feed.service -n 100 --no-pager'"

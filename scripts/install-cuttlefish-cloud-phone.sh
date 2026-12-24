@@ -11,8 +11,8 @@
 #   sudo ./scripts/install-cuttlefish-cloud-phone.sh [OPTIONS]
 #
 # Options:
-#   --instance-name NAME      Cuttlefish instance name (default: cvd-arm64-1)
-#   --webrtc-port PORT        WebRTC signaling port (default: 8443)
+#   --instance-name NAME      Cuttlefish instance name (default: cvd_1)
+#   --webrtc-port PORT        WebRTC signaling port (default: 1443)
 #   --rtmp-url URL            RTMP input URL (default: rtmp://127.0.0.1/live/cam)
 #   --front-sink URI          Front sink URI
 #   --back-sink URI           Back sink URI
@@ -30,8 +30,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-INSTANCE_NAME="cvd-arm64-1"
-WEBRTC_PORT="8443"
+INSTANCE_NAME="cvd_1"
+WEBRTC_PORT="1443"
 RTMP_URL="rtmp://127.0.0.1/live/cam"
 FRONT_SINK_URI="udp://127.0.0.1:23000?pkt_size=1316"
 BACK_SINK_URI="udp://127.0.0.1:23001?pkt_size=1316"
@@ -59,8 +59,8 @@ Usage:
   sudo ./scripts/install-cuttlefish-cloud-phone.sh [OPTIONS]
 
 Options:
-  --instance-name NAME      Cuttlefish instance name (default: cvd-arm64-1)
-  --webrtc-port PORT        WebRTC signaling port (default: 8443)
+  --instance-name NAME      Cuttlefish instance name (default: cvd_1)
+  --webrtc-port PORT        WebRTC signaling port (default: 1443)
   --rtmp-url URL            RTMP input URL (default: rtmp://127.0.0.1/live/cam)
   --front-sink URI          Front sink URI
   --back-sink URI           Back sink URI

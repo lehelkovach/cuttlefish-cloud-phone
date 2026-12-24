@@ -127,6 +127,11 @@ class HostSetup(unittest.TestCase):
         for bad in (["--user", "root"], ["--user", "a b"], ["--dir", "rel"], ["--build", "x;y"], ["--nope"]):
             self.assertNotEqual(subprocess.run(["bash", str(HOST), "--print", *bad], capture_output=True).returncode, 0, bad)
 
+    def test_an_image_carries_no_phone_no_key_and_no_token(self):
+        steps = (ROOT / "scripts" / "prepare-golden-image.sh").read_text().split("Stopping Cuttlefish services", 1)[1]
+        for gone in ("cuttlefish-phone.sh erase", "rm -f /etc/cloud-phone/ingest-key", "rm -f /etc/cloud-phone/control-api.env"):
+            self.assertIn(gone, steps)
+
     def test_what_a_host_needs_is_there(self):
         text = HOST.read_text()
         for wanted in ("userns,", "/etc/tmpfiles.d/", "dpkg-divert", "signed-by="):

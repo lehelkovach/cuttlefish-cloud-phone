@@ -17,8 +17,8 @@
 #   --vm HOST                   Run remotely via SSH
 #   --ssh-user USER             SSH user (default: ubuntu)
 #   --ssh-key PATH              SSH key (default: ~/.ssh/android_arm_cloud_phone_oci)
-#   --instance-name NAME        CVD instance name (default: cvd-arm64-1)
-#   --webrtc-port PORT          WebRTC port (default: 8443)
+#   --instance-name NAME        CVD instance name (default: cvd_1)
+#   --webrtc-port PORT          WebRTC port (default: 1443)
 #   --help                      Show help
 
 set -euo pipefail
@@ -35,8 +35,8 @@ RUN_MODE="local"
 
 SSH_USER="ubuntu"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/android_arm_cloud_phone_oci}"
-INSTANCE_NAME="cvd-arm64-1"
-WEBRTC_PORT="8443"
+INSTANCE_NAME="cvd_1"
+WEBRTC_PORT="1443"
 
 PASS=0
 FAIL=0
@@ -67,11 +67,11 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --instance-name)
-            INSTANCE_NAME="${2:-cvd-arm64-1}"
+            INSTANCE_NAME="${2:-cvd_1}"
             shift 2
             ;;
         --webrtc-port)
-            WEBRTC_PORT="${2:-8443}"
+            WEBRTC_PORT="${2:-1443}"
             shift 2
             ;;
         --help|-h)

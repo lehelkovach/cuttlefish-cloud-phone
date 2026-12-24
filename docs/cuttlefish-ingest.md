@@ -55,12 +55,12 @@ Sizing: the scripts warn below 4 OCPU / 24 GB and use that as the default.
 ## Deploy
 
 ```bash
-./cloud-phone deploy --name cuttlefish-source --ocpus 4 --memory 24
+./cloud-phone deploy --name cuttlefish-source
 ```
 
 Reuse an existing instance with `--to-instance <IP>`. Other flags (see
-`--help`): `--image-id`, `--instance-name` (default `cvd-arm64-1`),
-`--webrtc-port` (default 8443), `--rtmp-url`, `--front-sink`, `--back-sink`,
+`--help`): `--image-id`, `--camera-feed` (default `back`), `--instance-name`
+(default `cvd_1`), `--webrtc-port` (default 1443), `--rtmp-url`, `--front-sink`, `--back-sink`,
 `--mic-sink`, `--skip-tools-check`, `--dry-run`. OCI prerequisites and
 security list rules are in redroid-cloud-phone's
 [deploy-oci.md](https://github.com/lehelkovach/redroid-cloud-phone/blob/master/docs/deploy-oci.md#before-you-start) (same OCI setup).
@@ -74,10 +74,13 @@ security list rules are in redroid-cloud-phone's
 3. Copies scripts to `/opt/cloud-phone-scripts/` and the Control API to
    `/opt/cloud-phone-api/`.
 4. Installs and enables `nginx-rtmp.service`, `cuttlefish-launch.service`,
-   `cuttlefish-rtmp-bridge.service`, `control-api.service` and
+   the camera feed or the bridge, `control-api.service` and
    `cuttlefish-cloud-phone.target`, and writes `/etc/default/cuttlefish-cloud-phone`.
-5. Fails if `/dev/kvm` is missing, or if `launch_cvd`/`cvd` are missing
-   (unless `--skip-tools-check`), then starts the target.
+5. With `--setup-host`, prepares the host as above. Fails if `/dev/kvm` or `cvd` is
+   missing (unless `--skip-tools-check`), then starts the target.
+
+On 4 OCPU / 32 GB the whole install took about 6 minutes, and the phone was healthy
+58 seconds after a reboot (one run each, 2026-12-24).
 
 The deploy script then runs the runtime validation once.
 
@@ -105,23 +108,14 @@ like its source); without that file it shows Google's own test scene.
 |---|---|---|
 | TCP 1935 | nginx-rtmp, app `live` | All interfaces. Whoever knows the stream key may publish; until one is set the key is `cam`. Playback only from 127.0.0.1 |
 | 127.0.0.1:8081 | nginx HTTP: `/health`, `/stat`, `/stream-status` | Loopback only |
-| TCP 8080 | Control API (`control-api.service`) | `0.0.0.0`, no token unless you add one |
-| TCP 8443 | Cuttlefish WebRTC signalling | As configured |
-| TCP+UDP 15550-15599 | Cuttlefish | As configured |
+| TCP 8080 | Control API (`control-api.service`) | Private networks only (`CF_API_FROM`); needs its token |
+| TCP 1443 | Cuttlefish's web page of the phone's screen | Closed from outside; use an SSH tunnel |
+| TCP 6520 | The phone's adb | Closed from outside |
 | UDP 23000, 23001, 23010 | Bridge sinks (front, back, mic) | 127.0.0.1 |
 
-`control-api.service` has no `EnvironmentFile`. To set `API_TOKEN`, add a
-drop-in with `sudo systemctl edit control-api.service`:
-
-```ini
-[Service]
-Environment=API_TOKEN=<long-random-string>
-```
-
-then `sudo systemctl restart control-api.service`. The unit also sets
-`ADB_CONNECT=127.0.0.1:5555`; check the guest's ADB serial with `cvd fleet`
-and override `ADB_CONNECT` in the same drop-in if it differs (the validate
-script falls back to `127.0.0.1:6520`).
+The installer writes a random `API_TOKEN` to `/etc/cloud-phone/control-api.env`
+(0600). An image made with `prepare-golden-image.sh --platform cuttlefish` holds none:
+give each host its own there, for example with cloud-init, or the API does not start.
 
 ## Publish from OBS
 
@@ -228,5 +222,4 @@ For Cuttlefish, `prepare-golden-image.sh` also runs
 
 - `./cloud-phone verify-ingest --vm <HOST_IP>` passes on a freshly deployed host.
 - On the host, `systemctl status cuttlefish-cloud-phone.target` shows all units running.
-- `API_TOKEN` is set for `control-api.service`, and ports 1935, 8080 and 8443
-  are reachable only from addresses you trust.
+- Ports 1935 and 8080 are reachable only from addresses you trust.
