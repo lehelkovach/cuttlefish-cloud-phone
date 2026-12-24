@@ -64,6 +64,8 @@ class CameraFeedContract(unittest.TestCase):
         build = (ROOT / "camera" / "build.sh").read_text()
         self.assertRegex(build, r"(?m)^COMMIT=[0-9a-f]{40}$")
         self.assertIn("stream-camera.patch", build)
+        self.assertIn("cargo build --locked", build)
+        self.assertIn('name = "emulated_camera_mplane"', (ROOT / "camera" / "Cargo.lock").read_text())
         patch = (ROOT / "camera" / "stream-camera.patch").read_text()
         self.assertIn("/etc/cuttlefish-camera-stream", patch)
 

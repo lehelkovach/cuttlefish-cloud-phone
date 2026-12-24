@@ -100,9 +100,9 @@ echo 'x /var/tmp/cvd' > /etc/tmpfiles.d/cuttlefish-phone.conf
 if $CAMERA; then
     if [[ -z "$CAMERA_PROGRAM" ]]; then
         say "building the camera program"
-        "${APT[@]}" install cargo-1.85 rustc-1.85 gcc patch
+        "${APT[@]}" install cargo-1.89 rustc-1.89 gcc patch
         CAMERA_PROGRAM="$(mktemp)"
-        PATH="/usr/lib/rust-1.85/bin:$PATH" bash "$PROJECT_ROOT/camera/build.sh" "$CAMERA_PROGRAM"
+        PATH="/usr/lib/rust-1.89/bin:$PATH" bash "$PROJECT_ROOT/camera/build.sh" "$CAMERA_PROGRAM"
     fi
     # Diverted, so an update of Google's package does not put its own back.
     dpkg-divert --quiet --local --rename --divert "$CAMERA_BIN.google" --add "$CAMERA_BIN"

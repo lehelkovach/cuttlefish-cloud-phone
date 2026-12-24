@@ -20,32 +20,35 @@ OBS --RTMP--> nginx-rtmp :1935 (app "live", key "cam")
 
 **Current state:** two ways to use the stream.
 
-- **Camera feed (new, 2026-12-24):** `scripts/cuttlefish-camera-feed.sh` writes the
-  stream as raw frames into a named pipe, and Cuttlefish itself shows that pipe as
-  the phone's camera (`--media=v4l2_stream_proxy:...`). See "The phone's camera"
-  below. Checked up to the pipe with real OBS; **not yet checked in a booted guest**.
+- **Camera feed:** the stream is the phone's own camera, in every app. See "The
+  phone's camera" below. Checked on a real guest (Android 17, OCI E5) on 2026-12-24.
 - **Bridge:** splits the stream into front, back and mic feeds for your own
   "injector" commands. See [OBS-E2E.md](OBS-E2E.md) for the live check. The
   microphone still needs one.
 
-## What you must supply
+## The host
 
-| Item | Why | Check |
-|---|---|---|
-| `/dev/kvm` on the host | Cuttlefish runs the guest as a KVM virtual machine | `test -e /dev/kvm && ls -l /dev/kvm` |
-| Cuttlefish host tools (`launch_cvd`, `cvd`) | Not vendored or installed by this repo | `command -v launch_cvd cvd` |
-| A Cuttlefish guest image for the host's CPU | Not vendored or downloaded by this repo | `launch_cvd` boots it |
+It needs `/dev/kvm`: `test -e /dev/kvm`. On OCI, `VM.Standard.E5.Flex` (AMD) has
+it; `VM.Standard.A1.Flex` (Arm) does not. Checked with Ubuntu 24.04 on 4 OCPU / 32 GB.
 
-Whether an OCI `VM.Standard.A1.Flex` instance exposes `/dev/kvm` is not
-something this repo establishes. Check it on your instance before you invest
-in the rest. The installer stops with an error if `/dev/kvm` is missing.
+`sudo ./scripts/setup-cuttlefish-host.sh` does the rest (the installer runs it with
+`--setup-host`):
 
-Install the host tools with your preferred supported method (distribution
-packages or Debian packages built from the AOSP `android-cuttlefish`
-project). `cuttlefish-launch.service` runs
-`launch_cvd --daemon --instance_name=<name> --base_instance_num=1 --start_webrtc=true --webrtc_sig_server_port=<port>`
-as root with no image path arguments, so put the guest image where
-`launch_cvd` looks by default for the root user.
+| Step | Why |
+|---|---|
+| Google's `cuttlefish-base` and `cuttlefish-user` packages | The host tools (`cvd`) |
+| An AppArmor profile for `crosvm` | Ubuntu 24.04 refuses user namespaces to programs without one; the phone then fails with `VIRTUAL_DEVICE_BOOT_FAILED` |
+| `camera/build.sh`, installed over Google's camera program (kept as `.google`) | The phone's camera shows the stream |
+| `/etc/tmpfiles.d/cuttlefish-phone.conf` | The phone's disk is under `/var/tmp`, where Ubuntu deletes files unused for 30 days |
+| The phone image, into `/home/ubuntu/cf` | `aosp_cf_x86_64_only_phone-userdebug` of `aosp-android-latest-release` |
+
+`scripts/cuttlefish-phone.sh start|stop|status|erase` is the phone itself, and
+`cuttlefish-launch.service` runs it. A start after a stop or a reboot keeps the
+phone's apps and data; only `erase` deletes them. Its adb address is `127.0.0.1:6520`.
+
+`scripts/cuttlefish-firewall.sh` runs before each start: port 1935 is open, the
+Control API only to private networks (`CF_API_FROM`), and the phone reaches the
+internet but no private network and not the cloud's metadata address.
 
 Sizing: the scripts warn below 4 OCPU / 24 GB and use that as the default.
 
@@ -81,26 +84,20 @@ The deploy script then runs the runtime validation once.
 ## The phone's camera
 
 ```bash
-sudo ./scripts/install-cuttlefish-cloud-phone.sh --camera-feed back
+sudo ./scripts/install-cuttlefish-cloud-phone.sh --setup-host --camera-feed back
 ```
 
-This runs `cuttlefish-camera-feed.service` in place of the bridge and launches the
-guest with the matching flag. To see or use the flag by hand:
+`cuttlefish-camera-feed.service` (in place of the bridge) writes the stream as raw
+frames into a named pipe. The camera program reads the pipe named in
+`/etc/cuttlefish-camera-stream` (`<width> <height> <pipe>`) and is the phone's only
+camera. It is Google's emulated camera with `camera/stream-camera.patch` (Apache 2.0,
+like its source); without that file it shows Google's own test scene.
 
-```bash
-./scripts/cuttlefish-camera-feed.sh --facing back --print-media-flag
-# v4l2_stream_proxy:input_path=/run/cuttlefish-camera/back:input_width=1280:input_height=720:input_fps=30:lens_facing=BACK
-./scripts/cuttlefish-phase1-setup.sh --local --media "$(./scripts/cuttlefish-camera-feed.sh --print-media-flag)"
-```
-
-- **Host tools:** the option is in the `cuttlefish-base` 1.60.2 package of Google's stable
-  apt repository (read from the package) and not in 1.56.0.
-- **Nobody streaming:** the camera shows a grey card with a frame.
-- **OBS stops:** the last picture stays for about 10 seconds, then the card. When
-  OBS starts again the picture comes back by itself.
+- **Why a patch:** Google's `v4l2_stream_proxy` reads a pipe too, but with this image
+  Android lists no camera for it (tried back 1280x720, external 1280x720, back 640x480).
+- **Nobody streaming, or OBS stops:** a grey card with a frame.
+- **Sizes:** the phone sees one 640x480 camera, so the sides of a 16:9 picture are cut.
 - **One camera at a time.** The service feeds one pipe.
-- **Unknown until a KVM host runs it:** whether the guest image's camera app lists the
-  device as a back or front camera, and at which sizes.
 
 ## Ports on a Cuttlefish host
 
