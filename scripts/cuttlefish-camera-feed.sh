@@ -2,11 +2,11 @@
 # cuttlefish-camera-feed.sh
 # OBS RTMP stream -> the Cuttlefish guest's camera, through a named pipe.
 #
-# Cuttlefish host tools (seen in 1.61.0, not in 1.56.0) can present a named pipe of raw
-# yuv420p frames as a guest camera: --media=v4l2_stream_proxy:input_path=...
+# The camera program built by camera/build.sh shows a named pipe of raw yuv420p
+# frames as the guest's camera (/etc/cuttlefish-camera-stream names the pipe).
 # This script keeps that pipe fed: the live stream while OBS publishes, a plain
-# "waiting" card when nobody does. It starts again whenever the camera app
-# closes the pipe or the stream stops.
+# "waiting" card when nobody does. It starts again whenever the reader closes
+# the pipe or the stream stops.
 #
 # Usage:
 #   ./scripts/cuttlefish-camera-feed.sh [OPTIONS]
@@ -19,7 +19,9 @@
 #   --rtmp-url URL          Input (default: rtmp://127.0.0.1/live/cam)
 #   --stat-url URL          nginx-rtmp status page (default: http://127.0.0.1:8081/stat)
 #   --assume-live           Do not ask nginx whether someone is publishing
-#   --print-media-flag      Print the value for the launcher's --media and exit
+#   --owner USER            Give the pipe to this user, the one the phone runs as
+#   --print-media-flag      Print the value for Cuttlefish's --media and exit
+#   --print-stream-line     Print the line for /etc/cuttlefish-camera-stream and exit
 #   --dry-run               Print what would run and exit
 #   --help                  Show help
 
@@ -37,7 +39,7 @@ fi
 
 FACING="back"; PIPE=""; WIDTH=1280; HEIGHT=720; FPS=30
 RTMP_URL="rtmp://127.0.0.1/live/cam"; STAT_URL="http://127.0.0.1:8081/stat"
-ASSUME_LIVE=false; ACTION="run"
+ASSUME_LIVE=false; ACTION="run"; OWNER=""
 
 die() { log_error "$1"; exit 2; }
 
@@ -51,9 +53,11 @@ while [[ $# -gt 0 ]]; do
         --rtmp-url) RTMP_URL="${2:-}"; shift 2 ;;
         --stat-url) STAT_URL="${2:-}"; shift 2 ;;
         --assume-live) ASSUME_LIVE=true; shift ;;
+        --owner) OWNER="${2:-}"; shift 2 ;;
         --print-media-flag) ACTION="flag"; shift ;;
+        --print-stream-line) ACTION="line"; shift ;;
         --dry-run) ACTION="dry"; shift ;;
-        --help|-h) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --help|-h) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "Unknown option: $1 (see --help)" ;;
     esac
 done
@@ -64,11 +68,14 @@ for n in "$WIDTH" "$HEIGHT" "$FPS"; do
 done
 (( WIDTH % 2 == 0 && HEIGHT % 2 == 0 )) || die "--width and --height must be even"
 PIPE="${PIPE:-/run/cuttlefish-camera/$FACING}"
-# ':' and ',' separate fields and phones in Cuttlefish's --media flag.
+# The camera program splits its line at spaces.
 [[ "$PIPE" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "--pipe must be an absolute path of letters, digits, . _ - and /"
 
 if [[ "$ACTION" == "flag" ]]; then
-    echo "v4l2_stream_proxy:input_path=$PIPE:input_width=$WIDTH:input_height=$HEIGHT:input_fps=$FPS:lens_facing=${FACING^^}"
+    echo "v4l2_emulated_camera_mplane:lens_facing=${FACING^^}"
+    exit 0
+elif [[ "$ACTION" == "line" ]]; then
+    echo "$WIDTH $HEIGHT $PIPE"
     exit 0
 fi
 
@@ -89,6 +96,7 @@ fi
 command -v ffmpeg >/dev/null 2>&1 || die "ffmpeg is required"
 mkdir -p "$(dirname "$PIPE")"
 [[ -p "$PIPE" ]] || mkfifo -m 0660 "$PIPE" || die "could not create the pipe $PIPE"
+if [[ -n "$OWNER" ]]; then chown "$OWNER" "$PIPE" || die "could not give the pipe to $OWNER"; fi
 
 publishing() {
     $ASSUME_LIVE && return 0

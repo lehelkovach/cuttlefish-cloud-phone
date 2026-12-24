@@ -43,10 +43,12 @@ if [[ "$PLATFORM" == "redroid" ]]; then
 else
     echo "[1/6] Stopping Cuttlefish services..."
     systemctl stop cuttlefish-cloud-phone.target || true
-    systemctl stop cuttlefish-rtmp-bridge.service || true
-    systemctl stop cuttlefish-launch.service || true
+    systemctl stop cuttlefish-rtmp-bridge.service cuttlefish-camera-feed.service || true
+    systemctl stop control-api.service cuttlefish-launch.service || true
     systemctl stop nginx-rtmp.service || true
-    cvd stop --clear_instance_dirs --instance_name "${CF_INSTANCE_NAME:-cvd-arm64-1}" >/dev/null 2>&1 || true
+    # The image carries no phone: each host makes its own at its first start.
+    bash /opt/cloud-phone-scripts/cuttlefish-phone.sh erase
+    rm -f /etc/cloud-phone/ingest-key /etc/cloud-phone/ingest-key.*
     rm -rf /tmp/cuttlefish-* /tmp/cvd* /tmp/cf-* 2>/dev/null || true
 fi
 

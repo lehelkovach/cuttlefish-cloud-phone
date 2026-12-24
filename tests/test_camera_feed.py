@@ -18,7 +18,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "scripts" / "cuttlefish-camera-feed.sh"
-SETUP = ROOT / "scripts" / "cuttlefish-phase1-setup.sh"
 INSTALL = ROOT / "scripts" / "install-cuttlefish-cloud-phone.sh"
 W, H, FPS = 160, 120, 10
 FRAME = W * H * 3 // 2
@@ -29,15 +28,15 @@ def run(args, timeout=30):
 
 
 class CameraFeedContract(unittest.TestCase):
-    def test_prints_the_media_flag_for_the_launcher(self):
-        r = run([FEED, "--facing", "front", "--pipe", "/run/cam", "--width", "1280", "--height", "720",
-                 "--fps", "30", "--print-media-flag"])
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), "v4l2_stream_proxy:input_path=/run/cam:input_width=1280:"
-                                           "input_height=720:input_fps=30:lens_facing=FRONT")
+    def test_prints_what_cuttlefish_and_the_camera_program_need(self):
+        args = [FEED, "--facing", "front", "--pipe", "/run/cam", "--width", "1280", "--height", "720"]
+        r = run([*args, "--print-media-flag"])
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "v4l2_emulated_camera_mplane:lens_facing=FRONT"))
+        r = run([*args, "--print-stream-line"])
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "1280 720 /run/cam"))
 
     def test_bad_values_are_refused(self):
-        for bad in (["--facing", "side"], ["--width", "641"], ["--width", "x"], ["--fps", "0"], ["--pipe", "/a:b"], ["--nope"]):
+        for bad in (["--facing", "side"], ["--width", "641"], ["--width", "x"], ["--fps", "0"], ["--pipe", "/a b"], ["--nope"]):
             r = run([FEED, *bad, "--print-media-flag"])
             self.assertNotEqual(r.returncode, 0, bad)
             self.assertEqual(r.stdout.strip(), "", bad)
@@ -48,28 +47,25 @@ class CameraFeedContract(unittest.TestCase):
         self.assertIn("-pix_fmt yuv420p -f rawvideo", r.stdout)
         self.assertNotIn("sekret", r.stdout + r.stderr)
 
-    def test_launcher_passes_each_media_flag_on(self):
-        r = run([SETUP, "--local", "--media", "a:lens_facing=BACK", "--media", "b:lens_facing=FRONT", "--print-launch"])
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("launch_cvd", r.stdout)
-        self.assertIn("--media=a:lens_facing=BACK", r.stdout)
-        self.assertIn("--media=b:lens_facing=FRONT", r.stdout)
-
-    def test_launcher_without_media_is_unchanged(self):
-        r = run([SETUP, "--local", "--print-launch"])
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertNotIn("--media", r.stdout)
-
     def test_units_and_installer_wire_the_feed(self):
         feed = (ROOT / "systemd" / "cuttlefish-camera-feed.service").read_text()
         self.assertIn("cuttlefish-camera-feed.sh", feed)
-        self.assertIn("CF_MEDIA", (ROOT / "systemd" / "cuttlefish-launch.service").read_text())
+        self.assertIn("--owner ${CF_USER}", feed)
         text = INSTALL.read_text()
-        self.assertTrue("--camera-feed" in text and "enable cuttlefish-camera-feed.service" in text)
+        for wanted in ("--camera-feed", "enable cuttlefish-camera-feed.service", 'CF_MEDIA="$CF_MEDIA"', 'CF_USER="$CF_USER"',
+                       "--print-stream-line > /etc/cuttlefish-camera-stream"):
+            self.assertIn(wanted, text)
         # The feed and the bridge exclude each other, so the target must not pull the bridge in by name.
         target = (ROOT / "systemd" / "cuttlefish-cloud-phone.target").read_text()
         self.assertNotIn("Wants=cuttlefish-rtmp-bridge", target)
         self.assertEqual(run([INSTALL, "--camera-feed", "side"]).returncode, 1)
+
+    def test_the_patch_has_a_pinned_source(self):
+        build = (ROOT / "camera" / "build.sh").read_text()
+        self.assertRegex(build, r"(?m)^COMMIT=[0-9a-f]{40}$")
+        self.assertIn("stream-camera.patch", build)
+        patch = (ROOT / "camera" / "stream-camera.patch").read_text()
+        self.assertIn("/etc/cuttlefish-camera-stream", patch)
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")

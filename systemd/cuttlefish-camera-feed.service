@@ -10,7 +10,9 @@ PartOf=cuttlefish-cloud-phone.target
 Type=simple
 EnvironmentFile=-/etc/default/cuttlefish-cloud-phone
 RuntimeDirectory=cuttlefish-camera
-ExecStart=/bin/bash /opt/cloud-phone-scripts/cuttlefish-camera-feed.sh --facing ${CF_CAMERA_FACING} --rtmp-url ${RTMP_URL}
+# The camera program finds the pipe by its path again after a restart.
+RuntimeDirectoryPreserve=restart
+ExecStart=/bin/bash /opt/cloud-phone-scripts/cuttlefish-camera-feed.sh --facing ${CF_CAMERA_FACING} --rtmp-url ${RTMP_URL} --owner ${CF_USER}
 KillMode=mixed
 TimeoutStopSec=10
 Restart=always
