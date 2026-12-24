@@ -26,6 +26,8 @@ From a clean Ubuntu image, installed only by `install-cuttlefish-cloud-phone.sh 
 | Stream stopped | waiting card in the picture 14 s later |
 | Stream started again, twice | picture back both times (looked 14 s and 8 s later) |
 | Reboot | healthy 58 s after boot, a setting saved before it was kept (n=1, run before) |
+| Phone service stopped and started while streaming (commit 85c6236) | up in 41 s including the stop, past the lock screen, live picture back, a setting changed about 10 s before the stop kept (n=1) |
+| Started from a custom image made by `prepare-golden-image.sh --platform cuttlefish` (same commit) | healthy when first looked at, 89 s after boot; the API token was the one given to that machine at launch; a call without a token got 401; live picture 1 s behind; stream key removed: waiting card 14 s later (n=1) |
 | From the phone | the web is reachable; the cloud's metadata address is refused |
 
 What did not work, and why:
